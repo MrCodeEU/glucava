@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-14
+
+### Security
+- Updated dependencies with known vulnerabilities that govulncheck reports as reachable: `github.com/klauspost/compress` 1.20.2 (zstd panic on two-block frames), `golang.org/x/net` 0.65.0 (GO-2026-7051, GO-2026-6860) and `github.com/gobwas/ws` 1.5.0 (GO-2026-6940). `golang.org/x/crypto`, `x/sync`, `x/sys` and `x/text` moved along with `x/net`.
+- The image is rebuilt with current Debian packages, including Chromium.
+
 ## [0.9.7] - 2026-10-25
 
 ### Fixed
