@@ -3,7 +3,7 @@
 # assembling: Go cross-compiles natively via GOOS/GOARCH, so the arm64
 # binary is built without QEMU emulating the whole compile, which used to
 # make the multi-platform image build take ~15 minutes.
-FROM --platform=$BUILDPLATFORM golang:1.27@sha256:8aa2821993207ae840ce09e4223217efcd14e01f71525db734faf4232bd59999 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
