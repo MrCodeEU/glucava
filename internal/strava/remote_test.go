@@ -1,8 +1,11 @@
 package strava
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"github.com/chromedp/chromedp"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,11 +46,26 @@ func TestRemoteSessionSignIn(t *testing.T) {
 	}
 	select {
 	case f := <-s.Frames():
-		if len(f) == 0 {
-			t.Error("empty frame")
+		// The client puts the frame into a data: URL, so it must be base64
+		// text of a JPEG, not raw bytes.
+		img, err := base64.StdEncoding.DecodeString(string(f))
+		if err != nil {
+			t.Fatalf("frame is not base64: %v", err)
+		}
+		if !bytes.HasPrefix(img, []byte{0xFF, 0xD8}) {
+			t.Errorf("frame does not decode to a JPEG: % x", img[:min(4, len(img))])
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("no screencast frame")
+	}
+	// maskAutomation fails open (it keeps the configured user agent), so
+	// check here that the page sees no headless marker.
+	ua, err := chromedp.Run(s.ctx, chromedp.Evaluate[string](`navigator.userAgent + " " + JSON.stringify(navigator.userAgentData ? navigator.userAgentData.brands : [])`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(ua, "Headless") || !strings.Contains(ua, "Google Chrome") {
+		t.Errorf("user agent not masked: %s", ua)
 	}
 	for _, typ := range []string{"down", "up"} {
 		if err := s.Dispatch(RemoteInput{Type: typ, X: 200, Y: 150, Button: "left"}); err != nil {

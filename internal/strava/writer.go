@@ -239,7 +239,8 @@ func (w *Writer) replaceText(ctx context.Context, sel, want string) error {
 			if _, err := evalString(ctx, selectAll); err != nil {
 				return err
 			}
-			return chromedp.Run(ctx, input.InsertText(want))
+			_, err := chromedp.Call(ctx, input.InsertText, input.InsertTextParams{Text: want})
+			return err
 		}},
 		{"set", func() error {
 			_, err := evalString(ctx, setValueJS(sel, want))
@@ -499,7 +500,7 @@ func (w *Writer) ProbePhoto(ctx context.Context, stravaID string, png []byte) ([
 			}
 			net.reset()
 			if method == "cdp-set-files" {
-				if err := chromedp.Run(ctx, chromedp.SetUploadFiles(sel, []string{file}, chromedp.ByQuery)); err != nil {
+				if err := chromedp.Do(ctx, chromedp.SetUploadFiles(chromedp.CSS(sel), []string{file})); err != nil {
 					return err
 				}
 			} else if res, err := evalString(ctx, photoInjectJS(method, sel, png)); err != nil || res != "ok" {
@@ -512,7 +513,7 @@ func (w *Writer) ProbePhoto(ctx context.Context, stravaID string, png []byte) ([
 			blobs, _ := evalString(ctx, `String(document.querySelectorAll('img[src^="blob:"],video[src^="blob:"],img[src^="data:image"]').length)`)
 			t.Blobs, _ = strconv.Atoi(blobs)
 			t.Dialogs, _ = evalString(ctx, `JSON.stringify([...document.querySelectorAll('[role=dialog],dialog,[class*="odal"]')].filter(e=>e.offsetWidth||e.offsetHeight).map(e=>(e.innerText||'').replace(/\s+/g,' ').trim().slice(0,300)))`)
-			_ = chromedp.Run(ctx, chromedp.FullScreenshot(&t.Screenshot, 80))
+			t.Screenshot, _ = chromedp.Run(ctx, chromedp.FullScreenshot(80))
 			out = append(out, t)
 		}
 		return nil
@@ -540,8 +541,10 @@ type requestLog struct {
 
 func watchRequests(ctx context.Context) *requestLog {
 	l := &requestLog{byID: map[network.RequestID]int{}}
-	_ = chromedp.Run(ctx, network.Enable())
-	chromedp.ListenTarget(ctx, func(ev any) {
+	_, _ = chromedp.Call(ctx, network.Enable, network.EnableParams{})
+	// Listen returns an error only for a context without a browser, which
+	// the callers never pass; the log then stays empty.
+	_ = chromedp.Listen(ctx, func(ev any) {
 		switch e := ev.(type) {
 		case *network.EventRequestWillBeSent:
 			if e.Request.Method == "GET" || e.Request.Method == "OPTIONS" || e.Request.Method == "HEAD" {
@@ -621,8 +624,10 @@ func redirectedAway(requestedURL, finalURL string) bool {
 }
 
 func (w *Writer) navigate(ctx context.Context, u string) (string, error) {
-	var loc string
-	err := chromedp.Run(ctx, chromedp.Navigate(u), chromedp.Location(&loc))
+	if err := chromedp.Do(ctx, chromedp.Navigate(u)); err != nil {
+		return "", fmt.Errorf("strava: open %s: %w", u, err)
+	}
+	loc, err := chromedp.Run(ctx, chromedp.Location())
 	if err != nil {
 		return "", fmt.Errorf("strava: open %s: %w", u, err)
 	}
@@ -674,8 +679,8 @@ func (w *Writer) save(ctx context.Context, descSel, editURL string) error {
 		if err := sleep(ctx, 200*time.Millisecond); err != nil {
 			return err
 		}
-		var loc string
-		if err := chromedp.Run(ctx, chromedp.Location(&loc)); err != nil {
+		loc, err := chromedp.Run(ctx, chromedp.Location())
+		if err != nil {
 			continue // the page is navigating
 		}
 		if !strings.HasSuffix(strings.TrimRight(strings.SplitN(loc, "?", 2)[0], "/"), "/edit") {
@@ -698,7 +703,7 @@ func (w *Writer) withBrowser(ctx context.Context, fn func(context.Context) error
 		return ErrSessionExpired
 	}
 	return w.withFreshBrowser(ctx, func(ctx context.Context) error {
-		if err := chromedp.Run(ctx, w.setCookies(cookies)); err != nil {
+		if err := chromedp.Do(ctx, w.setCookies(cookies)); err != nil {
 			return fmt.Errorf("strava: set cookies: %w", err)
 		}
 		return fn(ctx)
@@ -736,7 +741,7 @@ func (w *Writer) launch(ctx context.Context, extra []chromedp.ExecAllocatorOptio
 
 	opts := append([]chromedp.ExecAllocatorOption(nil), chromedp.DefaultExecAllocatorOptions[:]...)
 	opts = append(opts, chromedp.ExecPath(path), chromedp.UserAgent(w.cfg.UserAgent), chromedp.UserDataDir(profile),
-		chromedp.WSURLReadTimeout(w.cfg.StartTimeout))
+		chromedp.StartTimeout(w.cfg.StartTimeout))
 	if w.cfg.NoSandbox {
 		opts = append(opts, chromedp.Flag("no-sandbox", true), chromedp.Flag("disable-dev-shm-usage", true))
 	}
@@ -752,7 +757,7 @@ func (w *Writer) launch(ctx context.Context, extra []chromedp.ExecAllocatorOptio
 		removeDir(profile)
 	}
 
-	if err := chromedp.Run(bctx, chromedp.Navigate("about:blank")); err != nil {
+	if err := chromedp.Do(bctx, chromedp.Navigate("about:blank")); err != nil {
 		closeBrowser()
 		if out := strings.TrimSpace(chromeOut.String()); out != "" {
 			err = fmt.Errorf("%w (chrome: %s)", err, out)
@@ -765,21 +770,20 @@ func (w *Writer) launch(ctx context.Context, extra []chromedp.ExecAllocatorOptio
 	return bctx, closeBrowser, nil
 }
 
-func (w *Writer) setCookies(cookies []Cookie) chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
+func (w *Writer) setCookies(cookies []Cookie) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
 		for _, c := range cookies {
-			p := network.SetCookie(c.Name, c.Value).WithPath(pathOr(c.Path)).
-				WithSecure(c.Secure).WithHTTPOnly(c.HTTPOnly)
+			p := network.SetCookieParams{Name: c.Name, Value: c.Value, Path: pathOr(c.Path),
+				Secure: new(c.Secure), HTTPOnly: new(c.HTTPOnly)}
 			if c.Domain != "" {
-				p = p.WithDomain(c.Domain)
+				p.Domain = c.Domain
 			} else {
-				p = p.WithURL(w.cfg.BaseURL)
+				p.URL = w.cfg.BaseURL
 			}
 			if !c.Expires.IsZero() {
-				exp := cdp.TimeSinceEpoch(c.Expires)
-				p = p.WithExpires(&exp)
+				p.Expires = cdp.TimeSinceEpoch(float64(c.Expires.UnixNano()) / 1e9)
 			}
-			if err := p.Do(ctx); err != nil {
+			if _, err := cdp.Call(ctx, t, network.SetCookie, p); err != nil {
 				return fmt.Errorf("set cookie %s: %w", c.Name, err)
 			}
 		}
@@ -793,12 +797,12 @@ func (w *Writer) exportCookies(ctx context.Context) error {
 		return nil
 	}
 	var out []Cookie
-	err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		got, err := network.GetCookies().WithURLs([]string{w.cfg.BaseURL}).Do(ctx)
+	err := func() error {
+		got, err := chromedp.Call(ctx, network.GetCookies, network.GetCookiesParams{URLs: []string{w.cfg.BaseURL}})
 		if err != nil {
 			return err
 		}
-		for _, c := range got {
+		for _, c := range got.Cookies {
 			ck := Cookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path, Secure: c.Secure, HTTPOnly: c.HTTPOnly}
 			if c.Expires > 0 {
 				ck.Expires = time.Unix(int64(c.Expires), 0).UTC()
@@ -806,7 +810,7 @@ func (w *Writer) exportCookies(ctx context.Context) error {
 			out = append(out, ck)
 		}
 		return nil
-	}))
+	}()
 	if err != nil {
 		return fmt.Errorf("strava: read cookies: %w", err)
 	}
@@ -888,12 +892,18 @@ func pathOr(p string) string {
 	return p
 }
 
+// evalString evaluates into *string so a JavaScript null still gives "" and
+// no error, as chromedp before v0.19 did (Evaluate[string] now returns
+// ErrJSNull for it).
 func evalString(ctx context.Context, expr string) (string, error) {
-	var out string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(expr, &out)); err != nil {
+	out, err := chromedp.Run(ctx, chromedp.Evaluate[*string](expr))
+	if err != nil {
 		return "", fmt.Errorf("strava: page script: %w", err)
 	}
-	return out, nil
+	if out == nil {
+		return "", nil
+	}
+	return *out, nil
 }
 
 func setValueJS(sel, val string) string {

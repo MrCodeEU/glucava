@@ -53,7 +53,7 @@ func (w *Writer) Inspect(ctx context.Context, stravaID string, includeHTML bool)
 		}
 		rep.FinalURL = loc
 		rep.LoggedIn = !isLoginURL(loc)
-		if err := chromedp.Run(ctx, chromedp.Title(&rep.Title)); err != nil {
+		if rep.Title, err = chromedp.Run(ctx, chromedp.Title()); err != nil {
 			return err
 		}
 		if !rep.LoggedIn {
