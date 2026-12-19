@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-19
+
 ### Changed
 - Updated `github.com/chromedp/chromedp` from 0.16.0 to 0.24.8 and `github.com/chromedp/cdproto` to 0.161.4, with every browser call ported to the new API. Chromium is now driven over a pipe instead of a local DevTools websocket, so it opens no debugging port; the 60-second start timeout now limits the wait for the browser's first answer. `github.com/gobwas/ws` and `github.com/chromedp/sysutil` are no longer dependencies.
 
