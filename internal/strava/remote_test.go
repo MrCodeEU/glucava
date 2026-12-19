@@ -1,7 +1,9 @@
 package strava
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -43,8 +45,14 @@ func TestRemoteSessionSignIn(t *testing.T) {
 	}
 	select {
 	case f := <-s.Frames():
-		if len(f) == 0 {
-			t.Error("empty frame")
+		// The client puts the frame into a data: URL, so it must be base64
+		// text of a JPEG, not raw bytes.
+		img, err := base64.StdEncoding.DecodeString(string(f))
+		if err != nil {
+			t.Fatalf("frame is not base64: %v", err)
+		}
+		if !bytes.HasPrefix(img, []byte{0xFF, 0xD8}) {
+			t.Errorf("frame does not decode to a JPEG: % x", img[:min(4, len(img))])
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("no screencast frame")

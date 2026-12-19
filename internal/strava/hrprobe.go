@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
 
@@ -73,10 +72,8 @@ func (w *Writer) fetchRaw(ctx context.Context, path string) (status int, respTyp
 	js := `fetch(` + jsStr(path) + `,{credentials:'include',redirect:'manual',
 	  headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/json, text/plain, */*'}})
 	  .then(r=>r.text().then(t=>JSON.stringify({type:r.type,status:r.status,ct:r.headers.get('content-type')||'',body:t.slice(0,2000000)})))`
-	var res string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(js, &res, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-		return p.WithAwaitPromise(true)
-	})); err != nil {
+	res, err := chromedp.Run(ctx, chromedp.Evaluate[string](js, chromedp.EvalAwaitPromise))
+	if err != nil {
 		return 0, "", "", "", fmt.Errorf("strava: fetch %s: %w", path, err)
 	}
 	var r struct {

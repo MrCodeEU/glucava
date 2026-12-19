@@ -2,6 +2,7 @@ package strava
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -164,7 +165,9 @@ func (s *RemoteSession) allowedPage(host string) bool {
 }
 
 func (s *RemoteSession) setup() error {
-	chromedp.ListenTarget(s.ctx, func(ev any) {
+	// Listen fails only for a context without a browser; StartRemote always
+	// passes one, and the Do below reports such a context anyway.
+	_ = chromedp.Listen(s.ctx, func(ev any) {
 		if rp, ok := ev.(*fetch.EventRequestPaused); ok {
 			go s.gate(rp)
 			return
@@ -173,13 +176,11 @@ func (s *RemoteSession) setup() error {
 		if !ok {
 			return
 		}
-		data := []byte(f.Data) // base64 text, passed to the client as is
-		// Ack off the event goroutine: chromedp blocks further events
-		// while a listener runs.
+		// cdproto decodes the frame to JPEG bytes; the client takes base64 text.
+		data := []byte(base64.StdEncoding.EncodeToString(f.Data))
+		// Ack off the event goroutine: a listener must not run a command.
 		go func() {
-			_ = chromedp.Run(s.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-				return page.ScreencastFrameAck(f.SessionID).Do(ctx)
-			}))
+			_, _ = chromedp.Call(s.ctx, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: f.SessionID})
 		}()
 		select { // latest wins
 		case <-s.frames:
@@ -190,23 +191,34 @@ func (s *RemoteSession) setup() error {
 		default:
 		}
 	})
-	err := chromedp.Run(s.ctx,
+	err := chromedp.Do(s.ctx,
 		s.maskAutomation(),
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			tree, err := page.GetFrameTree().Do(ctx)
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			tree, err := cdp.Call(ctx, t, page.GetFrameTree, cdp.Empty{})
 			if err == nil {
-				s.mainFrame = tree.Frame.ID
+				s.mainFrame = tree.FrameTree.Frame.ID
 			}
 			return err
 		}),
-		fetch.Enable().WithPatterns([]*fetch.RequestPattern{{ResourceType: network.ResourceTypeDocument}}),
-		emulation.SetDeviceMetricsOverride(RemoteWidth, RemoteHeight, 1, false),
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			_, err := cdp.Call(ctx, t, fetch.Enable, fetch.EnableParams{
+				Patterns: []*fetch.RequestPattern{{ResourceType: network.ResourceTypeDocument}},
+			})
+			return err
+		}),
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			_, err := cdp.Call(ctx, t, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+				Width: RemoteWidth, Height: RemoteHeight, DeviceScaleFactor: 1,
+			})
+			return err
+		}),
 		chromedp.Navigate(s.w.cfg.BaseURL+"/login"),
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			return page.StartScreencast().
-				WithFormat(page.ScreencastFormatJpeg).WithQuality(60).
-				WithMaxWidth(RemoteWidth).WithMaxHeight(RemoteHeight).
-				WithEveryNthFrame(1).Do(ctx)
+		chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+			_, err := cdp.Call(ctx, t, page.StartScreencast, page.StartScreencastParams{
+				Format: page.StartScreencastFormatJpeg, Quality: new(int64(60)),
+				MaxWidth: RemoteWidth, MaxHeight: RemoteHeight, EveryNthFrame: 1,
+			})
+			return err
 		}),
 	)
 	if err != nil {
@@ -264,12 +276,11 @@ func (s *RemoteSession) gate(rp *fetch.EventRequestPaused) {
 			allow = s.allowedFrame(host)
 		}
 	}
-	_ = chromedp.Run(s.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		if allow {
-			return fetch.ContinueRequest(rp.RequestID).Do(ctx)
-		}
-		return fetch.FailRequest(rp.RequestID, network.ErrorReasonBlockedByClient).Do(ctx)
-	}))
+	if allow {
+		_, _ = chromedp.Call(s.ctx, fetch.ContinueRequest, fetch.ContinueRequestParams{RequestID: rp.RequestID})
+		return
+	}
+	_, _ = chromedp.Call(s.ctx, fetch.FailRequest, fetch.FailRequestParams{RequestID: rp.RequestID, ErrorReason: network.ErrorReasonBlockedByClient})
 }
 
 // Frames yields base64-encoded JPEG frames, latest only.
@@ -317,8 +328,8 @@ func (s *RemoteSession) finish(c []Cookie, err error) {
 }
 
 func (s *RemoteSession) signedIn() ([]Cookie, bool) {
-	var loc string
-	if err := chromedp.Run(s.ctx, chromedp.Location(&loc)); err != nil {
+	loc, err := chromedp.Run(s.ctx, chromedp.Location())
+	if err != nil {
 		return nil, false
 	}
 	u, err := url.Parse(loc)
@@ -327,20 +338,16 @@ func (s *RemoteSession) signedIn() ([]Cookie, bool) {
 		return nil, false
 	}
 	var out []Cookie
-	err = chromedp.Run(s.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		got, err := network.GetCookies().WithURLs([]string{s.w.cfg.BaseURL}).Do(ctx)
-		if err != nil {
-			return err
-		}
-		for _, c := range got {
+	got, err := chromedp.Call(s.ctx, network.GetCookies, network.GetCookiesParams{URLs: []string{s.w.cfg.BaseURL}})
+	if err == nil {
+		for _, c := range got.Cookies {
 			ck := Cookie{Name: c.Name, Value: c.Value, Domain: c.Domain, Path: c.Path, Secure: c.Secure, HTTPOnly: c.HTTPOnly}
 			if c.Expires > 0 {
 				ck.Expires = time.Unix(int64(c.Expires), 0).UTC()
 			}
 			out = append(out, ck)
 		}
-		return nil
-	}))
+	}
 	if err != nil || !HasSession(out) {
 		return nil, false
 	}
@@ -361,49 +368,45 @@ func (s *RemoteSession) Dispatch(ev RemoteInput) error {
 		return errors.New("strava: remote browser closed")
 	default:
 	}
-	return chromedp.Run(s.ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		switch ev.Type {
-		case "move":
-			return input.DispatchMouseEvent(input.MouseMoved, ev.X, ev.Y).WithModifiers(input.Modifier(ev.Modifiers)).Do(ctx)
-		case "down", "up":
-			t := input.MousePressed
-			if ev.Type == "up" {
-				t = input.MouseReleased
-			}
-			return input.DispatchMouseEvent(t, ev.X, ev.Y).
-				WithButton(mouseButton(ev.Button)).WithClickCount(1).
-				WithModifiers(input.Modifier(ev.Modifiers)).Do(ctx)
-		case "wheel":
-			return input.DispatchMouseEvent(input.MouseWheel, ev.X, ev.Y).
-				WithDeltaX(ev.DeltaX).WithDeltaY(ev.DeltaY).Do(ctx)
-		case "keydown", "keyup":
-			t := input.KeyDown
-			if ev.Type == "keyup" {
-				t = input.KeyUp
-			}
-			p := input.DispatchKeyEvent(t).WithKey(ev.Key).WithCode(ev.Code).
-				WithModifiers(input.Modifier(ev.Modifiers))
-			if t == input.KeyDown && len([]rune(ev.Key)) == 1 {
-				// A printable key also needs its text, or nothing is typed.
-				p = input.DispatchKeyEvent(input.KeyDown).WithKey(ev.Key).WithCode(ev.Code).
-					WithText(ev.Key).WithModifiers(input.Modifier(ev.Modifiers))
-			}
-			return p.Do(ctx)
-		case "text":
-			return input.InsertText(ev.Text).Do(ctx)
+	var err error
+	switch ev.Type {
+	case "move":
+		_, err = chromedp.Call(s.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+			Type: input.DispatchMouseEventTypeMouseMoved, X: ev.X, Y: ev.Y, Modifiers: ev.Modifiers})
+	case "down", "up":
+		t := input.DispatchMouseEventTypeMousePressed
+		if ev.Type == "up" {
+			t = input.DispatchMouseEventTypeMouseReleased
 		}
+		_, err = chromedp.Call(s.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+			Type: t, X: ev.X, Y: ev.Y, Button: mouseButton(ev.Button), ClickCount: 1, Modifiers: ev.Modifiers})
+	case "wheel":
+		_, err = chromedp.Call(s.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+			Type: input.DispatchMouseEventTypeMouseWheel, X: ev.X, Y: ev.Y, DeltaX: ev.DeltaX, DeltaY: ev.DeltaY})
+	case "keydown", "keyup":
+		p := input.DispatchKeyEventParams{Type: input.DispatchKeyEventTypeKeyDown, Key: ev.Key, Code: ev.Code, Modifiers: ev.Modifiers}
+		if ev.Type == "keyup" {
+			p.Type = input.DispatchKeyEventTypeKeyUp
+		} else if len([]rune(ev.Key)) == 1 {
+			p.Text = ev.Key // a printable key also needs its text, or nothing is typed
+		}
+		_, err = chromedp.Call(s.ctx, input.DispatchKeyEvent, p)
+	case "text":
+		_, err = chromedp.Call(s.ctx, input.InsertText, input.InsertTextParams{Text: ev.Text})
+	default:
 		return fmt.Errorf("strava: unknown input type %q", ev.Type)
-	}))
+	}
+	return err
 }
 
 func mouseButton(b string) input.MouseButton {
 	switch b {
 	case "right":
-		return input.Right
+		return input.MouseButtonRight
 	case "middle":
-		return input.Middle
+		return input.MouseButtonMiddle
 	}
-	return input.Left
+	return input.MouseButtonLeft
 }
 
 // stealthJS runs before any page script. It hides the automation markers a
@@ -421,22 +424,23 @@ try { if (navigator.credentials) { navigator.credentials.get = () => Promise.rej
 
 // maskAutomation presents the browser as the ordinary desktop Chrome it is:
 // no "Headless" in the user agent or client hints, matching the real version.
-func (s *RemoteSession) maskAutomation() chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		if _, err := page.AddScriptToEvaluateOnNewDocument(stealthJS).Do(ctx); err != nil {
+func (s *RemoteSession) maskAutomation() chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		if _, err := cdp.Call(ctx, t, page.AddScriptToEvaluateOnNewDocument, page.AddScriptToEvaluateOnNewDocumentParams{Source: stealthJS}); err != nil {
 			return err
 		}
-		_, product, _, ua, _, err := browser.GetVersion().Do(ctx)
+		ver, err := chromedp.CallBrowser(ctx, browser.GetVersion, cdp.Empty{})
 		if err != nil {
 			return nil // keep the configured user agent
 		}
-		ua = strings.ReplaceAll(ua, "HeadlessChrome", "Chrome")
+		product, ua := ver.Product, strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
 		full := strings.TrimPrefix(strings.TrimPrefix(product, "HeadlessChrome/"), "Chrome/")
 		major, _, _ := strings.Cut(full, ".")
-		return emulation.SetUserAgentOverride(ua).
-			WithAcceptLanguage("en-US,en").
-			WithPlatform("Linux x86_64").
-			WithUserAgentMetadata(&emulation.UserAgentMetadata{
+		_, err = cdp.Call(ctx, t, emulation.SetUserAgentOverride, emulation.SetUserAgentOverrideParams{
+			UserAgent:      ua,
+			AcceptLanguage: "en-US,en",
+			Platform:       "Linux x86_64",
+			UserAgentMetadata: &emulation.UserAgentMetadata{
 				Brands: []*emulation.UserAgentBrandVersion{
 					{Brand: "Not.A/Brand", Version: "24"},
 					{Brand: "Chromium", Version: major},
@@ -444,6 +448,8 @@ func (s *RemoteSession) maskAutomation() chromedp.Action {
 				},
 				FullVersionList: []*emulation.UserAgentBrandVersion{{Brand: "Chromium", Version: full}, {Brand: "Google Chrome", Version: full}}, Platform: "Linux", PlatformVersion: "6.0.0",
 				Architecture: "x86", Model: "", Mobile: false,
-			}).Do(ctx)
+			},
+		})
+		return err
 	})
 }

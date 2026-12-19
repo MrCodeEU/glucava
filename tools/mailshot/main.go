@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/pocketbase/pocketbase/tools/mailer"
@@ -95,19 +96,22 @@ func main() {
 
 	for name, m := range map[string]notify.Message{"mail-activity": activity, "mail-weekly": weekly, "mail-alert": alert} {
 		doc := htmlOf(tr, m)
-		var png []byte
-		err := chromedp.Run(ctx,
+		err := chromedp.Do(ctx,
 			chromedp.Navigate("about:blank"),
-			chromedp.ActionFunc(func(ctx context.Context) error {
-				tree, err := page.GetFrameTree().Do(ctx)
+			chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+				tree, err := cdp.Call(ctx, t, page.GetFrameTree, cdp.Empty{})
 				if err != nil {
 					return err
 				}
-				return page.SetDocumentContent(tree.Frame.ID, doc).Do(ctx)
+				_, err = cdp.Call(ctx, t, page.SetDocumentContent, page.SetDocumentContentParams{FrameID: tree.FrameTree.Frame.ID, HTML: doc})
+				return err
 			}),
 			chromedp.Sleep(300*time.Millisecond),
-			chromedp.Screenshot("body > div", &png, chromedp.ByQuery),
 		)
+		var png []byte
+		if err == nil {
+			png, err = chromedp.Run(ctx, chromedp.Screenshot(chromedp.CSS("body > div")))
+		}
 		if err != nil {
 			slog.Error("screenshot", "err", err)
 			os.Exit(1)

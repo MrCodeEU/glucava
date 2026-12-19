@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 
 	"github.com/MrCodeEU/glucava/internal/jobs"
@@ -106,10 +105,7 @@ func (w *Writer) fetchActivitiesJSON(ctx context.Context, limit, page int) ([]by
 	js := `fetch(` + jsStr(fmt.Sprintf("%s?per_page=%d&page=%d", listPath, limit, page)) + `,{credentials:'include',redirect:'manual',
 	  headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/json'}})
 	  .then(r=>r.text().then(t=>JSON.stringify({type:r.type,status:r.status,body:t})))`
-	var res string
-	err := chromedp.Run(ctx, chromedp.Evaluate(js, &res, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-		return p.WithAwaitPromise(true)
-	}))
+	res, err := chromedp.Run(ctx, chromedp.Evaluate[string](js, chromedp.EvalAwaitPromise))
 	if err != nil {
 		return nil, fmt.Errorf("strava: fetch activity list: %w", err)
 	}
