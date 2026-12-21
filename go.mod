@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
-	github.com/chromedp/cdproto v0.162.0
+	github.com/chromedp/cdproto v0.162.2
 	github.com/chromedp/chromedp v0.24.8
 	github.com/pocketbase/dbx v1.12.0
 	github.com/pocketbase/pocketbase v0.40.5
