@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -18,6 +19,14 @@ import (
 
 // remoteTTL is how long a sign-in browser may stay open.
 const remoteTTL = 8 * time.Minute
+
+// Wrong passwords allowed per failureWindow, from one address and in total.
+// The total is what holds against guesses spread over many addresses.
+const (
+	clientFailures = 5
+	totalFailures  = 30
+	failureWindow  = 15 * time.Minute
+)
 
 //go:embed static/signin.js
 var signinJS []byte
@@ -39,9 +48,11 @@ type admin struct {
 	start    func(context.Context, time.Duration) (*strava.RemoteSession, error)
 	save     func(context.Context, []strava.Cookie) error
 
-	failures sync.Mutex // wrong passwords are answered one at a time
-	mu       sync.Mutex
-	session  *strava.RemoteSession
+	limit   sync.Mutex // guards failed and since, and makes check-then-count atomic
+	failed  map[string]int
+	since   time.Time
+	mu      sync.Mutex
+	session *strava.RemoteSession
 }
 
 // Admin serves the sign-in page under /admin/, behind HTTP basic auth (any
@@ -70,15 +81,48 @@ func Admin(password string,
 	return a.auth(http.NewCrossOriginProtection().Handler(mux))
 }
 
+// check compares a password, unless too many wrong ones have been tried: then
+// it is not looked at, so further guesses learn nothing.
+func (a *admin) check(client, password string) (ok, blocked bool) {
+	a.limit.Lock()
+	defer a.limit.Unlock()
+	if time.Since(a.since) > failureWindow {
+		a.failed, a.since = map[string]int{}, time.Now()
+	}
+	total := 0
+	for _, n := range a.failed {
+		total += n
+	}
+	if a.failed[client] >= clientFailures || total >= totalFailures {
+		return false, true
+	}
+	sum := sha256.Sum256([]byte(password))
+	if subtle.ConstantTimeCompare(sum[:], a.password[:]) != 1 {
+		a.failed[client]++
+		return false, false
+	}
+	return true, false
+}
+
 func (a *admin) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pw, sent := r.BasicAuth()
-		sum := sha256.Sum256([]byte(pw))
-		if !sent || subtle.ConstantTimeCompare(sum[:], a.password[:]) != 1 {
+		ok, blocked := false, false
+		if sent {
+			// Behind a proxy every request has the proxy's address, so the
+			// per-address limit then acts as a tighter total one.
+			client, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				client = r.RemoteAddr
+			}
+			ok, blocked = a.check(client, pw)
+		}
+		if blocked {
+			http.Error(w, "too many wrong passwords; try again later", http.StatusTooManyRequests)
+			return
+		}
+		if !ok {
 			if sent {
-				a.failures.Lock()
-				time.Sleep(time.Second)
-				a.failures.Unlock()
 				slog.Warn("admin: wrong password")
 			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="strava-gateway"`)

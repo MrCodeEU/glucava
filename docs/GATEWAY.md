@@ -15,6 +15,9 @@ make gateway-token WRITE=1    # token that may also change activities
 make gateway-sync DETAILS=50  # one sync now
 ```
 
+After 5 wrong passwords from one address, or 30 in total, `/admin` answers 429
+for up to 15 minutes. A restart clears it.
+
 Instead of signing in at `/admin` you can import cookies with
 `make gateway-cookies FILE=cookies.json` (delete the file afterwards).
 
