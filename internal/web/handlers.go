@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +25,6 @@ import (
 	"github.com/MrCodeEU/glucava/internal/secrets"
 	"github.com/MrCodeEU/glucava/internal/stats"
 	"github.com/MrCodeEU/glucava/internal/store"
-	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
 var digits = regexp.MustCompile(`^\d+$`)
@@ -45,18 +43,7 @@ func (s *Server) serverError(w http.ResponseWriter, err error) {
 // ------------------------------------------------------------------- pages
 
 func (s *Server) sessionInfo() SessionInfo {
-	info := SessionInfo{CanFindActivity: s.FindActivity != nil}
-	raw, ok, err := s.Vault.Get(secrets.NameStravaCookies)
-	if err == nil && ok {
-		if list, derr := strava.DecodeCookies(raw); derr == nil && len(list) > 0 {
-			info.Configured = true
-			info.HasSession = strava.HasSession(list)
-			for _, c := range list {
-				info.Cookies = append(info.Cookies, CookieInfo{Name: c.Name, Expires: c.Expires})
-			}
-			sort.Slice(info.Cookies, func(i, j int) bool { return info.Cookies[i].Name < info.Cookies[j].Name })
-		}
-	}
+	info := SessionInfo{CanFindActivity: s.FindActivity != nil, Configured: s.Session != nil, SignInURL: s.SignInURL}
 	s.mu.Lock()
 	info.CheckedAt, info.CheckOK, info.CheckErr = s.lastCheck.at, s.lastCheck.ok, s.lastCheck.err
 	s.mu.Unlock()
@@ -834,39 +821,6 @@ func (s *Server) actionNotifyTest(w http.ResponseWriter, r *http.Request) {
 	s.toast(sse, "ok", s.tr(r).T("toast.notify.test_sent"))
 }
 
-func (s *Server) actionStravaCookies(w http.ResponseWriter, r *http.Request) {
-	var v struct {
-		Cookies string `json:"cookies"`
-	}
-	readErr := datastar.ReadSignals(r, &v)
-	sse := datastar.NewSSE(w, r)
-	if readErr != nil {
-		s.toast(sse, "error", s.tr(r).T("err.form"))
-		return
-	}
-	list, err := strava.ParseCookies(v.Cookies)
-	if err != nil {
-		s.toast(sse, "error", err.Error())
-		return
-	}
-	enc, err := strava.EncodeCookies(list)
-	if err == nil {
-		err = s.Vault.Set(secrets.NameStravaCookies, enc)
-	}
-	if err != nil {
-		s.toast(sse, "error", s.tr(r).T("err.cookies.store", "error", err.Error()))
-		return
-	}
-	s.mu.Lock()
-	s.lastCheck.at, s.lastCheck.ok, s.lastCheck.err = time.Time{}, false, ""
-	s.mu.Unlock()
-
-	_ = sse.PatchSignals([]byte(`{"cookies":""}`))
-	_ = sse.PatchElements(renderString(StravaStatusCardT(s.tr(r), s.sessionInfo())))
-	s.toast(sse, "ok", s.tr(r).Tn("toast.cookies.stored", len(list)))
-	s.Bus.Publish()
-}
-
 // actionGlucoseImport is a plain HTML form post (not a Datastar action):
 // file uploads are a poor fit for the JSON-signal request/SSE-response
 // pattern the rest of the UI uses, and an ordinary multipart form needs no
@@ -956,7 +910,7 @@ func (s *Server) actionStravaTest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.lastCheck.err = err.Error()
 		if errors.Is(err, jobs.ErrSessionExpired) {
-			s.lastCheck.err = "Strava sent the browser to the login page: the cookies are no longer valid. Import fresh ones."
+			s.lastCheck.err = "Strava sent the browser to the login page: the session is no longer valid. Sign in again on the Strava gateway."
 		}
 	}
 	s.mu.Unlock()

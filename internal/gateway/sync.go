@@ -1,0 +1,189 @@
+package gateway
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/MrCodeEU/glucava/internal/strava"
+)
+
+// Source is where activities come from; *strava.Writer satisfies it.
+type Source interface {
+	LogPage(ctx context.Context, page, perPage int) ([]json.RawMessage, int, error)
+	Detail(ctx context.Context, id string) (*strava.Detail, error)
+}
+
+const (
+	pageSize = 20
+	// maxPages stops a runaway loop should Strava ever ignore the page number.
+	maxPages      = 500
+	keyBackfilled = "backfilled"
+)
+
+// Syncer copies activities into the store. It is deliberately slow: every read
+// is a page load on the athlete's own account.
+type Syncer struct {
+	Source  Source
+	Store   *Store
+	Details int // activity pages read per cycle
+	Pause   func(context.Context) error
+
+	mu     sync.Mutex
+	status Status
+}
+
+// Status is what the background sync last did.
+type Status struct {
+	Running bool
+	Last    time.Time // end of the last run; zero before the first
+	Next    time.Time
+	Err     error // of the last run
+}
+
+// Status returns the current state of the background sync.
+func (s *Syncer) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status
+}
+
+func (s *Syncer) setStatus(change func(*Status)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change(&s.status)
+}
+
+// Cycle reads the training log, then the detail of a few activities. The first
+// run walks the whole log; later runs stop at the first page with nothing new.
+func (s *Syncer) Cycle(ctx context.Context) error {
+	if err := s.log(ctx); err != nil {
+		return fmt.Errorf("activity list: %w", err)
+	}
+	_, per := s.Store.SyncSettings(ctx, 0, s.Details)
+	ids, err := s.Store.PendingDetails(ctx, per)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if err := s.Pause(ctx); err != nil {
+			return err
+		}
+		err := s.Activity(ctx, id)
+		if errors.Is(err, strava.ErrSessionExpired) || ctx.Err() != nil {
+			return err
+		}
+		if err != nil {
+			slog.Warn("read activity", "activity", id, "err", err)
+			if err := s.Store.Fail(ctx, id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Activity reads one activity's page and streams and stores them.
+func (s *Syncer) Activity(ctx context.Context, id int64) error {
+	d, err := s.Source.Detail(ctx, strconv.FormatInt(id, 10))
+	if err != nil {
+		return err
+	}
+	return s.Store.SaveDetail(ctx, id, DetailData{Detail: *d, Derived: derive(d.Streams)}, d.Streams)
+}
+
+// Refresh picks up new activities. Before the first full run has finished it
+// reads only the newest page, so that a caller is not kept waiting.
+func (s *Syncer) Refresh(ctx context.Context) error {
+	_, backfilled, err := s.Store.Get(ctx, keyBackfilled)
+	if err != nil {
+		return err
+	}
+	if backfilled {
+		return s.log(ctx)
+	}
+	models, _, err := s.Source.LogPage(ctx, 1, pageSize)
+	if err != nil {
+		return err
+	}
+	_, err = s.upsert(ctx, models)
+	return err
+}
+
+// upsert stores log entries and returns how many are new.
+func (s *Syncer) upsert(ctx context.Context, models []json.RawMessage) (fresh int, err error) {
+	for _, m := range models {
+		a, ok := parseLog(m)
+		if !ok {
+			continue
+		}
+		isNew, err := s.Store.UpsertLog(ctx, a.id, a.Start, m)
+		if err != nil {
+			return fresh, err
+		}
+		if isNew {
+			fresh++
+		}
+	}
+	return fresh, nil
+}
+
+func (s *Syncer) log(ctx context.Context) error {
+	_, backfilled, err := s.Store.Get(ctx, keyBackfilled)
+	if err != nil {
+		return err
+	}
+	seen := 0
+	for page := 1; page <= maxPages; page++ {
+		if page > 1 {
+			if err := s.Pause(ctx); err != nil {
+				return err
+			}
+		}
+		models, total, err := s.Source.LogPage(ctx, page, pageSize)
+		if err != nil {
+			return err
+		}
+		fresh, err := s.upsert(ctx, models)
+		if err != nil {
+			return err
+		}
+		seen += len(models)
+		if len(models) == 0 || (total > 0 && seen >= total) {
+			break
+		}
+		if backfilled && fresh == 0 {
+			return nil
+		}
+	}
+	return s.Store.Set(ctx, keyBackfilled, time.Now().UTC().Format(time.RFC3339))
+}
+
+// Run cycles until ctx ends; a value on kick starts the next cycle at once.
+// every is the default interval, which the stored settings override.
+func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struct{}) {
+	for {
+		s.setStatus(func(st *Status) { st.Running = true })
+		err := s.Cycle(ctx)
+		if errors.Is(err, strava.ErrSessionExpired) {
+			slog.Error("sync: the Strava session expired; sign in again")
+		} else if err != nil && ctx.Err() == nil {
+			slog.Error("sync", "err", err)
+		}
+		wait, _ := s.Store.SyncSettings(ctx, every, s.Details)
+		s.setStatus(func(st *Status) {
+			st.Running, st.Last, st.Next, st.Err = false, time.Now(), time.Now().Add(wait), err
+		})
+		select {
+		case <-ctx.Done():
+			return
+		case <-kick:
+		case <-time.After(wait):
+		}
+	}
+}

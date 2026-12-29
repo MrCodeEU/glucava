@@ -9,23 +9,12 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-
-	"github.com/MrCodeEU/glucava/internal/jobs"
 )
 
 // listPath is the JSON endpoint behind Strava's "My Activities" training log.
-// It is unofficial and unverified; run "glucava strava list --raw" to see the
+// It is unofficial and unverified; run "strava-gateway list --raw" to see the
 // real response and adjust ParseTrainingActivities if the field names differ.
 const listPath = "/athlete/training_activities"
-
-// ListRecent returns the newest activities from the logged-in web session.
-func (w *Writer) ListRecent(ctx context.Context, limit int) ([]jobs.Activity, error) {
-	raw, err := w.FetchRecentRaw(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	return ParseTrainingActivities(raw, w.cfg.Location)
-}
 
 // FetchRecentRaw returns the unparsed JSON from the training log endpoint.
 func (w *Writer) FetchRecentRaw(ctx context.Context, limit int) ([]byte, error) {
@@ -49,54 +38,6 @@ func (w *Writer) FetchRecentRaw(ctx context.Context, limit int) ([]byte, error) 
 		return w.exportCookies(ctx)
 	})
 	return body, err
-}
-
-// maxFindPages bounds how many pages FindActivity will page through before
-// giving up, so a bad id can't turn into an unbounded fetch loop.
-const maxFindPages = 10
-
-// findPageSize is per_page for FindActivity's paging; smaller than the
-// default fetch limit so it costs less per page while still covering
-// months of activity history within maxFindPages.
-const findPageSize = 30
-
-// FindActivity looks up a single activity by Strava id, paging through the
-// training log (newest first) until it is found or maxFindPages is
-// exhausted. Unlike ListRecent, this can find an activity the poller never
-// queued, e.g. because it predates this app or is older than its MaxAge, so
-// it can be processed by hand from the web UI.
-func (w *Writer) FindActivity(ctx context.Context, stravaID string) (*jobs.Activity, error) {
-	var found *jobs.Activity
-	err := w.withBrowser(ctx, func(ctx context.Context) error {
-		loc, err := w.navigate(ctx, w.cfg.BaseURL+"/dashboard")
-		if err != nil {
-			return err
-		}
-		if isLoginURL(loc) {
-			return ErrSessionExpired
-		}
-		for page := 1; page <= maxFindPages; page++ {
-			raw, err := w.fetchActivitiesJSON(ctx, findPageSize, page)
-			if err != nil {
-				return err
-			}
-			acts, err := ParseTrainingActivities(raw, w.cfg.Location)
-			if err != nil {
-				return err
-			}
-			if len(acts) == 0 {
-				break // no more pages
-			}
-			for i := range acts {
-				if acts[i].StravaID == stravaID {
-					found = &acts[i]
-					return w.exportCookies(ctx)
-				}
-			}
-		}
-		return w.exportCookies(ctx)
-	})
-	return found, err
 }
 
 // fetchActivitiesJSON fetches one page of the training log. It assumes the
@@ -128,7 +69,7 @@ func (w *Writer) fetchActivitiesJSON(ctx context.Context, limit, page int) ([]by
 
 // ParseTrainingActivities reads the training log JSON. Times given without a zone
 // (Strava's "local raw" epoch) are interpreted in loc, which defaults to time.Local.
-func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, error) {
+func ParseTrainingActivities(raw []byte, loc *time.Location) ([]Activity, error) {
 	if loc == nil {
 		loc = time.Local
 	}
@@ -139,7 +80,7 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, e
 		return nil, fmt.Errorf("strava: decode activity list: %w", err)
 	}
 
-	var out []jobs.Activity
+	var out []Activity
 	for _, m := range doc.Models {
 		id := idString(m["id"])
 		if id == "" {
@@ -163,7 +104,7 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, e
 		// 0 as "missing" and falls through to the next key).
 		distance, _ := number(m["distance_raw"])
 		elevation, _ := number(m["elevation_gain_raw"])
-		out = append(out, jobs.Activity{
+		out = append(out, Activity{
 			StravaID:      id,
 			Name:          str(m["name"]),
 			Sport:         firstString(m, "sport_type", "type", "activity_type_display_name"),
@@ -171,7 +112,6 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, e
 			Duration:      time.Duration(secs) * time.Second,
 			Distance:      distance,
 			ElevationGain: elevation,
-			Status:        jobs.StatusPending,
 		})
 	}
 	return out, nil
@@ -181,8 +121,12 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, e
 func activityStart(m map[string]any, loc *time.Location) (time.Time, bool) {
 	for _, k := range []string{"start_time", "start_date"} {
 		if s, ok := m[k].(string); ok {
-			if t, err := time.Parse(time.RFC3339, s); err == nil {
-				return t.UTC(), true
+			// The real response (checked 2026-12) writes the offset without a
+			// colon, "+0000", which RFC3339 does not accept.
+			for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05-0700"} {
+				if t, err := time.Parse(layout, s); err == nil {
+					return t.UTC(), true
+				}
 			}
 		}
 	}

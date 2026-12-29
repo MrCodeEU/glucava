@@ -83,7 +83,7 @@ func TestDriftIsDetected(t *testing.T) {
 			LocateTimeout: time.Second, SaveTimeout: 3 * time.Second, Timeout: time.Minute,
 		})
 		st := &fakeStore{acts: []jobs.Activity{{StravaID: "42"}}}
-		return &Runner{Inspector: w, Store: st}, st
+		return &Runner{Inspector: inspector{w}, Store: st}, st
 	}
 
 	ctx := context.Background()
@@ -129,4 +129,16 @@ func TestDriftIsDetected(t *testing.T) {
 			}
 		})
 	}
+}
+
+// inspector reads a real Writer's report the way the gateway does.
+type inspector struct{ w *strava.Writer }
+
+func (i inspector) Inspect(ctx context.Context, id string) (*Report, error) {
+	rep, err := i.w.Inspect(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	return &Report{LoggedIn: rep.LoggedIn, NotFound: rep.NotFound,
+		FieldFound: rep.DescriptionSelector != "", SaveFound: rep.SaveMethod != ""}, nil
 }

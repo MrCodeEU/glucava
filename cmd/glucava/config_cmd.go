@@ -207,7 +207,7 @@ func secretsStatusCommand(app core.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			for _, n := range append([]string{secrets.NameStravaCookies}, scriptableSecrets...) {
+			for _, n := range scriptableSecrets {
 				_, ok, err := vault.Get(n)
 				if err != nil {
 					return err

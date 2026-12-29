@@ -81,7 +81,7 @@ func (p *Poller) Once(ctx context.Context) (int, error) {
 			p.sessionReported = true
 			_ = p.Store.RecordEvent(ctx, jobs.Event{
 				Type: jobs.EventSessionExpired, Severity: "error",
-				Message: "polling failed: the Strava session has expired, import fresh cookies",
+				Message: "polling failed: the Strava session has expired, sign in again on the Strava gateway",
 				MsgKey:  eventmsg.KeyPollSession,
 			})
 		}

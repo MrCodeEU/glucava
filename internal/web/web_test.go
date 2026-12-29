@@ -27,7 +27,6 @@ import (
 	"github.com/MrCodeEU/glucava/internal/secrets"
 	"github.com/MrCodeEU/glucava/internal/stats"
 	"github.com/MrCodeEU/glucava/internal/store"
-	"github.com/MrCodeEU/glucava/internal/strava"
 	"github.com/MrCodeEU/glucava/internal/testutil"
 	"github.com/MrCodeEU/glucava/internal/tokens"
 	"github.com/MrCodeEU/glucava/internal/trigger"
@@ -157,7 +156,7 @@ func TestUnauthenticatedIsRedirectedOrRefused(t *testing.T) {
 			t.Errorf("GET %s = %d %q", p, w.Code, w.Header().Get("Location"))
 		}
 	}
-	for _, p := range []string{"/actions/poll", "/actions/settings", "/actions/tokens/create", "/actions/strava/cookies", "/actions/reprocess/1"} {
+	for _, p := range []string{"/actions/poll", "/actions/settings", "/actions/tokens/create", "/actions/strava/test", "/actions/reprocess/1"} {
 		if w := e.action(p, "{}", nil, nil); w.Code != http.StatusUnauthorized {
 			t.Errorf("POST %s = %d, want 401", p, w.Code)
 		}
@@ -552,40 +551,12 @@ func TestTokenFlow(t *testing.T) {
 	}
 }
 
-func TestStravaCookieImport(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	c := e.login(t)
-
-	w := e.action("/actions/strava/cookies", `{"cookies":"Cookie: _strava4_session=SUPERSECRETVALUE; sp=xyz"}`, c, nil)
-	if !strings.Contains(w.Body.String(), "Stored 2 cookies") {
-		t.Fatalf("response = %s", w.Body)
-	}
-	if strings.Contains(w.Body.String(), "SUPERSECRETVALUE") {
-		t.Error("response echoes a cookie value")
-	}
-	page := e.get(t, "/strava", c).Body.String()
-	if strings.Contains(page, "SUPERSECRETVALUE") || !strings.Contains(page, "_strava4_session") {
-		t.Error("strava page must list cookie names only")
-	}
-	raw, ok, _ := e.srv.Vault.Get(secrets.NameStravaCookies)
-	list, err := strava.DecodeCookies(raw)
-	if !ok || err != nil || len(list) != 2 {
-		t.Errorf("stored = %q, %v, %v", raw, ok, err)
-	}
-
-	if w := e.action("/actions/strava/cookies", `{"cookies":"   "}`, c, nil); !strings.Contains(w.Body.String(), `data-variant="error"`) {
-		t.Errorf("empty import accepted: %s", w.Body)
-	}
-}
-
 func TestSessionTest(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	c := e.login(t)
-	e.action("/actions/strava/cookies", `{"cookies":"_strava4_session=x"}`, c, nil)
 
-	if w := e.action("/actions/strava/test", "{}", c, nil); !strings.Contains(w.Body.String(), "accepts the stored cookies") {
+	if w := e.action("/actions/strava/test", "{}", c, nil); !strings.Contains(w.Body.String(), "accepts the session") {
 		t.Errorf("ok case: %s", w.Body)
 	}
 	e.srv.Session = fakeSession{err: jobs.ErrSessionExpired}
@@ -855,8 +826,8 @@ func TestRoutesCoverHandlerPatterns(t *testing.T) {
 		"/{$}", "/activity/{id}", "/chart/{name}", "/preview/description.txt", "/strava", "/settings", "/tokens", "/events",
 		"/stream/live", "/stream/activity/{id}",
 		"/actions/poll", "/actions/reprocess/{id}", "/actions/chart/{id}", "/actions/process", "/actions/restore/{id}",
-		"/actions/delete/{id}", "/actions/settings", "/actions/account", "/actions/notify/test", "/actions/strava/cookies",
-		"/actions/strava/test", "/strava/remote/start", "/strava/remote/frames", "/strava/remote/input", "/strava/remote/stop", "/actions/dexcom/test", "/actions/tokens/create", "/actions/tokens/revoke/{name}",
+		"/actions/delete/{id}", "/actions/settings", "/actions/account", "/actions/notify/test",
+		"/actions/strava/test", "/actions/dexcom/test", "/actions/tokens/create", "/actions/tokens/revoke/{name}",
 		"/actions/data/purge", importRoute, "/export/samples.csv", "/export/activities.csv", "/export/report.pdf",
 	}
 	for _, p := range patterns {
@@ -1337,28 +1308,5 @@ func TestSettingsSaveVeryLowHighThresholds(t *testing.T) {
 	}
 	if cfg2, _ := e.srv.Store.LoadConfig(); cfg2.VeryLow != 60 || cfg2.VeryHigh != 230 {
 		t.Errorf("rejected save changed thresholds: %v/%v", cfg2.VeryLow, cfg2.VeryHigh)
-	}
-}
-
-func TestRemoteBrowserRoutesWithoutSession(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	c := e.login(t)
-
-	if w := e.action("/strava/remote/start", "", c, nil); w.Code != http.StatusNotFound {
-		t.Errorf("start with no RemoteStart wired = %d, want 404", w.Code)
-	}
-	if w := e.action("/strava/remote/input", `{"type":"move"}`, c, nil); w.Code != http.StatusNotFound {
-		t.Errorf("input with no session = %d, want 404", w.Code)
-	}
-	if w := e.get(t, "/strava/remote/frames", c); w.Code != http.StatusNotFound {
-		t.Errorf("frames with no session = %d, want 404", w.Code)
-	}
-	if w := e.action("/strava/remote/stop", "", c, nil); w.Code != http.StatusNoContent {
-		t.Errorf("stop with no session = %d, want 204", w.Code)
-	}
-	// Signed-out and cross-site requests never reach the browser.
-	if w := e.action("/strava/remote/start", "", nil, nil); w.Code == http.StatusNoContent || w.Code == http.StatusNotFound {
-		t.Errorf("start without login = %d", w.Code)
 	}
 }

@@ -6,16 +6,15 @@ import (
 	"testing"
 
 	"github.com/MrCodeEU/glucava/internal/jobs"
-	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
 type fakeInspector struct {
-	rep *strava.Report
+	rep *Report
 	err error
 	ids []string // stravaIDs Inspect was called with
 }
 
-func (f *fakeInspector) Inspect(_ context.Context, stravaID string, _ bool) (*strava.Report, error) {
+func (f *fakeInspector) Inspect(_ context.Context, stravaID string) (*Report, error) {
 	f.ids = append(f.ids, stravaID)
 	return f.rep, f.err
 }
@@ -42,7 +41,7 @@ func TestOnceNothingToCheck(t *testing.T) {
 }
 
 func TestOncePasses(t *testing.T) {
-	insp := &fakeInspector{rep: &strava.Report{LoggedIn: true, DescriptionSelector: "textarea", SaveMethod: "form-button"}}
+	insp := &fakeInspector{rep: &Report{LoggedIn: true, FieldFound: true, SaveFound: true}}
 	st := &fakeStore{acts: []jobs.Activity{{StravaID: "42"}}}
 	r := &Runner{Inspector: insp, Store: st}
 	if err := r.Once(context.Background()); err != nil {
@@ -57,7 +56,7 @@ func TestOncePasses(t *testing.T) {
 }
 
 func TestOnceFailsOnMissingSelector(t *testing.T) {
-	insp := &fakeInspector{rep: &strava.Report{LoggedIn: true, DescriptionSelector: ""}}
+	insp := &fakeInspector{rep: &Report{LoggedIn: true, FieldFound: false}}
 	st := &fakeStore{acts: []jobs.Activity{{StravaID: "42"}}}
 	r := &Runner{Inspector: insp, Store: st}
 	if err := r.Once(context.Background()); err == nil {
@@ -69,7 +68,7 @@ func TestOnceFailsOnMissingSelector(t *testing.T) {
 }
 
 func TestOnceFailsOnSessionExpired(t *testing.T) {
-	insp := &fakeInspector{rep: &strava.Report{LoggedIn: false}}
+	insp := &fakeInspector{rep: &Report{LoggedIn: false}}
 	st := &fakeStore{acts: []jobs.Activity{{StravaID: "42"}}}
 	r := &Runner{Inspector: insp, Store: st}
 	if err := r.Once(context.Background()); err == nil {
@@ -96,7 +95,7 @@ func TestOnceFailsOnInspectError(t *testing.T) {
 // (e.g. from the background loop) must not spam a notification every time,
 // only when the state changes, same pattern as poll.Poller's sessionReported.
 func TestFailureNotDoubleReported(t *testing.T) {
-	insp := &fakeInspector{rep: &strava.Report{LoggedIn: true}}
+	insp := &fakeInspector{rep: &Report{LoggedIn: true}}
 	st := &fakeStore{acts: []jobs.Activity{{StravaID: "42"}}}
 	r := &Runner{Inspector: insp, Store: st}
 
@@ -108,11 +107,11 @@ func TestFailureNotDoubleReported(t *testing.T) {
 	}
 
 	// Recovery, then a fresh failure, reports again.
-	insp.rep = &strava.Report{LoggedIn: true, DescriptionSelector: "textarea", SaveMethod: "form-button"}
+	insp.rep = &Report{LoggedIn: true, FieldFound: true, SaveFound: true}
 	if err := r.Once(context.Background()); err != nil {
 		t.Fatalf("recovery: %v", err)
 	}
-	insp.rep = &strava.Report{LoggedIn: true}
+	insp.rep = &Report{LoggedIn: true}
 	_ = r.Once(context.Background())
 	if len(st.events) != 2 {
 		t.Errorf("events = %d, want 2 (recovered then failed again)", len(st.events))

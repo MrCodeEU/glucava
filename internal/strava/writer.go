@@ -24,16 +24,14 @@ import (
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
-
-	"github.com/MrCodeEU/glucava/internal/jobs"
 )
 
 // ErrSessionExpired means Strava redirected to the login page.
-var ErrSessionExpired = jobs.ErrSessionExpired
+var ErrSessionExpired = errors.New("strava: session expired")
 
 // ErrActivityNotFound means the edit page redirected away from the activity
 // instead of showing it.
-var ErrActivityNotFound = jobs.ErrActivityNotFound
+var ErrActivityNotFound = errors.New("strava: activity not found (it may have been deleted)")
 
 // SelectorError means an element could not be found with any known selector.
 // The LLM repair step keys off this type.
@@ -77,7 +75,7 @@ var DefaultSelectors = Selectors{
 	},
 	// The edit page's uploader (checked 2026-09) is a dropzone with a hidden
 	// <input type=file multiple>; its class names carry a build hash, so match
-	// only the stable prefix. "glucava strava inspect" lists the file inputs.
+	// only the stable prefix. "strava-gateway check <id>" lists the file inputs.
 	Photo: []string{
 		`[class*="MediaUploader--dropzone"] input[type="file"]`,
 		`[class*="MediaUploader"] input[type="file"]`,
@@ -114,16 +112,11 @@ type Config struct {
 	StartTimeout  time.Duration // wait for Chrome to come up; default 60 seconds (chromedp's own 20 is too short on a busy or slow host)
 }
 
-// Writer implements jobs.Writer with chromedp.
+// Writer reads and writes Strava through a signed-in browser (chromedp).
 type Writer struct {
 	cfg Config
 	mu  sync.Mutex // one browser at a time: Strava sees a single session
 }
-
-var (
-	_ jobs.Writer      = (*Writer)(nil)
-	_ jobs.PhotoWriter = (*Writer)(nil)
-)
 
 // NewWriter returns a Writer with defaults applied.
 func NewWriter(cfg Config) *Writer {
@@ -166,8 +159,7 @@ func NewWriter(cfg Config) *Writer {
 
 var idRe = regexp.MustCompile(`^\d+$`)
 
-// UpdateDescription implements jobs.Writer. It reads the current description,
-// applies merge, saves, then reloads the page to confirm the text was stored.
+// UpdateDescription reads the current description, applies merge, saves, then reloads the page to confirm the text was stored.
 func (w *Writer) UpdateDescription(ctx context.Context, stravaID string, merge func(string) string) error {
 	if !idRe.MatchString(stravaID) {
 		return fmt.Errorf("strava: invalid activity id %q", stravaID)
@@ -221,6 +213,21 @@ func (w *Writer) UpdateDescription(ctx context.Context, stravaID string, merge f
 	})
 }
 
+// Description returns the activity's current description, read from the edit
+// page the same way a write reads it. Nothing is saved.
+func (w *Writer) Description(ctx context.Context, stravaID string) (string, error) {
+	var got string
+	err := w.UpdateDescription(ctx, stravaID, func(existing string) string {
+		got = existing
+		return existing
+	})
+	return got, err
+}
+
+// SameText reports whether two descriptions differ only in ways Strava
+// introduces itself, such as line endings.
+func SameText(a, b string) bool { return normalize(a) == normalize(b) }
+
 // replaceText makes the description field hold exactly want, then checks that
 // it does. Strava's edit page has been seen saving the new text with the old
 // text still behind it (every reprocess stacked one more block), so the field
@@ -265,8 +272,7 @@ func (w *Writer) replaceText(ctx context.Context, sel, want string) error {
 	return errors.New("strava: the description field did not take the new text; nothing was saved")
 }
 
-// UploadPhoto implements jobs.PhotoWriter. It hands png to the edit page's
-// media uploader the way a chosen file arrives (see photoInjectJS), waits for
+// UploadPhoto hands png to the edit page's media uploader the way a chosen file arrives (see photoInjectJS), waits for
 // the uploader to send it to Strava's storage, saves the form, and checks that
 // the reopened edit page lists one more photo. Anything short of that is an
 // error, and none of those errors is retried: the photo may have arrived.

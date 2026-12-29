@@ -12,7 +12,7 @@ confirms something listed as "unverified" in `AGENTS.md`, delete that line.
 
 - [ ] `glucava config list --dev=false --dir <dir>` shows sane values; `glucava secrets status` shows what you expect (values never printed).
 - [ ] Fresh data dir from `.env` alone: admin user, Dexcom credential and SMTP are seeded (see the log lines `bootstrap: ...`).
-- [ ] `glucava strava check` reports a logged-in session and finds description and save selectors.
+- [ ] `make gateway-check` reports a session; `make gateway-check ID=<id>` finds description and save selectors.
 
 ## Core flow
 
@@ -29,20 +29,25 @@ confirms something listed as "unverified" in `AGENTS.md`, delete that line.
 - [ ] `curl -X POST -H "Authorization: Bearer gst_..." https://<host>/api/trigger` returns 202; a wrong token returns 401 and produces a `trigger_rejected` event.
 - [ ] Your phone automation (see [triggers.md](triggers.md)) fires and the activity is processed sooner than the poll interval.
 
-## Remote sign-in browser
+## Sign-in browser (gateway `/strava`)
 
-- [ ] Strava page → **Open sign-in browser**: the Strava login appears, clicks, typing and paste work, and the page shows a hint once frames arrive.
-- [ ] Sign in with email and password, and with Google; passkey options are not offered or fall back to a password. After the dashboard loads the browser closes by itself, the Strava page shows the new cookies and `glucava strava check` passes.
+- [ ] Gateway **Strava** page → **Open sign-in browser**: the Strava login appears, clicks, typing and paste work, and the page shows a hint once frames arrive.
+- [ ] Sign in with email and password, and with Google; passkey options are not offered or fall back to a password. After the dashboard loads the browser closes by itself, `make gateway-cookies-status` shows the new cookies and Glucava's Strava test passes.
 - [ ] Open it while a poll or write is running: it waits up to 30 seconds, then reports that Strava is in use. A second tab gets the same message while one browser is open.
 - [ ] Press **Close**, or leave it open for 8 minutes: the browser goes away, no cookies change, and no `glucava-chrome-*` directory stays in the temp dir.
 - [ ] Try to navigate somewhere that is not Strava or a sign-in provider (for example a link on a help page): the load is refused.
 - [ ] The logs show only that a browser was opened, closed and that cookies were stored; no typed text, URLs with tokens or cookie values.
 
+## Gateway
+
+- [ ] Stop the gateway: Glucava's Strava test fails with a clear message and nothing is marked done.
+- [ ] A new activity reaches Glucava within one poll, before the gateway's own 30-minute sync.
+
 ## Failure handling
 
-- [ ] Break the Strava session (import a cookie file with a wrong session cookie): a `session_expired` notification arrives once, not on every poll.
-- [ ] Canary: point `GLUCAVA_STRAVA_URL` at a page without a textarea (or block Chrome from finding the field) and set `GLUCAVA_CANARY_INTERVAL=1m`; a `canary_failed` notification arrives once, not every minute.
-- [ ] Selector override: `GLUCAVA_STRAVA_SELECTOR_DESCRIPTION='["textarea.x"]'` is tried first and the built-ins still work as fallback (`glucava strava check`).
+- [ ] Break the Strava session (`make gateway-cookies` with a wrong session cookie): a `session_expired` notification arrives once, not on every poll.
+- [ ] Canary: point the gateway's `GATEWAY_STRAVA_URL` at a page without a textarea (or block Chrome from finding the field) and set `GLUCAVA_CANARY_INTERVAL=1m`; a `canary_failed` notification arrives once, not every minute.
+- [ ] Selector override: `GATEWAY_STRAVA_SELECTOR_DESCRIPTION='["textarea.x"]'` is tried first and the built-ins still work as fallback (`make gateway-check ID=<id>`).
 - [ ] Stop Dexcom sharing / use wrong credentials: `glucose_unavailable` notification.
 - [ ] Settings → Email: with **Public URL** set, alert mails have an "Open in glucava" button that lands on the right page; without it there is no such button.
 - [ ] Turn on **Summary after each activity**, process a new activity: exactly one summary mail. A reprocess from the UI sends none.
@@ -76,14 +81,14 @@ Use a throwaway activity you own. This writes a photo to a real Strava activity 
 
 - [ ] Settings > Chart photo: changing theme, size, line and the three checkboxes updates the preview at once, without saving; saving keeps the look.
 - [ ] With the option on, the activity page shows the chart photo; with it off, it does not.
-- [ ] `glucava strava inspect <id>` shows a matching "photo:" line and lists the file input(s).
+- [ ] `make gateway-check ID=<id>` shows a matching "photo:" line and lists the file input(s).
 - [ ] Turn `chart_image` on, process the activity: the chart photo appears once, description text intact.
 - [ ] Reprocess: no second photo.
 - [ ] Note whether the photo replaced the map as the cover, and whether the upload needs longer than the default 6 s wait.
 
 ## Heart rate on the chart
 
-- [ ] `make strava-hr ID=<id>` shows a `streams` answer with `heartrate:[N of number]` (read-only).
+- [ ] `make gateway-probe ID=<id>` shows a `streams` answer with `heartrate:[N of number]` (read-only).
 - [ ] With the chart photo and "Show heart rate" on, "Attach chart again" on an activity: the log says `N heart rate points for the chart` and the photo shows the pink heart rate curve with a bpm axis on the right.
 - [ ] Reopen Settings: the live preview now shows that activity's heart rate; with the option off it does not.
 - [ ] An activity without a heart rate sensor still gets a chart, without the curve.

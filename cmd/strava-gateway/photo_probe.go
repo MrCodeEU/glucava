@@ -13,7 +13,7 @@ import (
 	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
-// runPhotoProbe backs "glucava strava check <id> --photo".
+// runPhotoProbe backs "strava-gateway check <id> --photo".
 func runPhotoProbe(ctx context.Context, w *strava.Writer, id, shot string) error {
 	img := image.NewRGBA(image.Rect(0, 0, 240, 120))
 	for y := 0; y < 120; y++ {

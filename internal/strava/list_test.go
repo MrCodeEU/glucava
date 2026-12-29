@@ -69,3 +69,13 @@ func TestParseTrainingActivitiesErrors(t *testing.T) {
 		t.Errorf("empty = %v, %v", got, err)
 	}
 }
+
+// The absolute start time must win over the local wall clock, which is wrong
+// for an activity recorded outside the server's time zone.
+func TestParseTrainingActivitiesNumericOffset(t *testing.T) {
+	got, err := ParseTrainingActivities([]byte(`{"models":[{"id":1,"start_time":"2026-09-20T05:00:00+0000",
+		"start_date_local_raw":1789873200,"elapsed_time_raw":60}]}`), time.UTC)
+	if err != nil || len(got) != 1 || !got[0].Start.Equal(time.Date(2026, 9, 20, 5, 0, 0, 0, time.UTC)) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+}

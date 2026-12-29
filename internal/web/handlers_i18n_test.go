@@ -19,7 +19,6 @@ func TestActionToastsFollowAcceptLanguage(t *testing.T) {
 	cases := []struct {
 		name, path, body, want string
 	}{
-		{"plural and count", "/actions/strava/cookies", `{"cookies":"Cookie: _strava4_session=VALUE; sp=xyz"}`, de.Tn("toast.cookies.stored", 2)},
 		{"plain error", "/actions/data/purge", `{"purgeConfirm":"nope"}`, de.T("err.purge.confirm")},
 		{"validation problem", "/actions/settings", strings.Replace(validSettings, `"unit":"mmol/L"`, `"unit":"furlong"`, 1), de.T("validate.unit")},
 		{"artifact verdict", "/actions/artifact-mark?start=1&end=2&kind=bogus", "{}", de.T("err.artifact.verdict")},
@@ -33,9 +32,6 @@ func TestActionToastsFollowAcceptLanguage(t *testing.T) {
 		if strings.Contains(body, "Type DELETE to confirm") || strings.Contains(body, "Unit must be") {
 			t.Errorf("%s: English leaked: %s", tc.name, body)
 		}
-	}
-	if de.Tn("toast.cookies.stored", 2) != "2 Cookies gespeichert." {
-		t.Errorf("cookie plural = %q", de.Tn("toast.cookies.stored", 2))
 	}
 }
 

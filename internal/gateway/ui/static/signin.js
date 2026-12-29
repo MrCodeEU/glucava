@@ -5,11 +5,16 @@
   const open = $('remote-open');
   if (!open) return;
   const close = $('remote-close'), canvas = $('remote-canvas'), status = $('remote-status');
-  const msgs = $('remote-msgs').dataset;
+  const msgs = {
+    done: 'Signed in. The cookies are stored.', failed: 'Sign-in did not finish.',
+    busy: 'The browser is busy. Try again in a minute.', error: 'Could not open the browser',
+    starting: 'Starting the browser...', hint: 'Click into the picture to type. Ctrl+V pastes.',
+    waiting: 'Waiting for the first picture...', closed: 'Closed.',
+  };
   const ctx = canvas.getContext('2d');
   let es = null, lastMove = 0, gotFrame = false;
 
-  const send = (ev) => fetch('/strava/remote/input', {
+  const send = (ev) => fetch('/strava/browser/input', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev),
   }).catch(() => {});
 
@@ -21,9 +26,9 @@
   const btn = (e) => (e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left');
 
   function ui(running, text) {
-    open.style.display = running ? 'none' : '';
-    close.style.display = running ? '' : 'none';
-    canvas.style.display = running ? 'block' : 'none';
+    open.hidden = running;
+    close.hidden = !running;
+    canvas.hidden = !running;
     status.textContent = text || '';
   }
 
@@ -36,7 +41,7 @@
   open.addEventListener('click', async () => {
     open.disabled = true;
     status.textContent = msgs.starting;
-    const r = await fetch('/strava/remote/start', { method: 'POST' }).catch(() => null);
+    const r = await fetch('/strava/browser/start', { method: 'POST' }).catch(() => null);
     open.disabled = false;
     if (!r || !r.ok) {
       const why = r ? (await r.text()).trim().slice(0, 300) : '';
@@ -46,7 +51,7 @@
     gotFrame = false;
     ui(true, msgs.waiting);
     canvas.focus();
-    es = new EventSource('/strava/remote/frames');
+    es = new EventSource('/strava/browser/frames');
     es.onmessage = (m) => {
       if (!gotFrame) { gotFrame = true; status.textContent = msgs.hint; }
       const img = new Image();
@@ -58,7 +63,7 @@
   });
 
   close.addEventListener('click', () => {
-    fetch('/strava/remote/stop', { method: 'POST' }).catch(() => {});
+    fetch('/strava/browser/stop', { method: 'POST' }).catch(() => {});
     end(msgs.closed);
   });
 
