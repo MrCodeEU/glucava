@@ -384,19 +384,58 @@ func (s *RemoteSession) Dispatch(ev RemoteInput) error {
 		_, err = chromedp.Call(s.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
 			Type: input.DispatchMouseEventTypeMouseWheel, X: ev.X, Y: ev.Y, DeltaX: ev.DeltaX, DeltaY: ev.DeltaY})
 	case "keydown", "keyup":
-		p := input.DispatchKeyEventParams{Type: input.DispatchKeyEventTypeKeyDown, Key: ev.Key, Code: ev.Code, Modifiers: ev.Modifiers}
-		if ev.Type == "keyup" {
-			p.Type = input.DispatchKeyEventTypeKeyUp
-		} else if len([]rune(ev.Key)) == 1 {
-			p.Text = ev.Key // a printable key also needs its text, or nothing is typed
-		}
-		_, err = chromedp.Call(s.ctx, input.DispatchKeyEvent, p)
+		_, err = chromedp.Call(s.ctx, input.DispatchKeyEvent, keyEvent(ev))
 	case "text":
 		_, err = chromedp.Call(s.ctx, input.InsertText, input.InsertTextParams{Text: ev.Text})
 	default:
 		return fmt.Errorf("strava: unknown input type %q", ev.Type)
 	}
 	return err
+}
+
+// CDP modifier bits, as in RemoteInput.Modifiers.
+const (
+	modAlt int64 = 1 << iota
+	modCtrl
+	modMeta
+)
+
+// keyCodes are the Windows virtual key codes of the keys that do something
+// without typing a character. Chrome ignores them when the code is missing.
+var keyCodes = map[string]int64{
+	"Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
+	"ArrowLeft": 37, "ArrowUp": 38, "ArrowRight": 39, "ArrowDown": 40, "Delete": 46,
+}
+
+// keyEvent translates a key press from the sign-in page.
+func keyEvent(ev RemoteInput) input.DispatchKeyEventParams {
+	p := input.DispatchKeyEventParams{Type: input.DispatchKeyEventTypeKeyDown, Key: ev.Key, Code: ev.Code, Modifiers: ev.Modifiers}
+	printable := len([]rune(ev.Key)) == 1
+	p.WindowsVirtualKeyCode = keyCodes[ev.Key]
+	// Letters and digits need a code too, for shortcuts such as Ctrl+A.
+	if printable {
+		if c := strings.ToUpper(ev.Key)[0]; c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			p.WindowsVirtualKeyCode = int64(c)
+		}
+	}
+	// Ctrl+Alt is how Windows reports AltGr, which types @ and friends. Chrome
+	// inserts nothing while the two are set, so they are dropped.
+	if printable && ev.Modifiers&(modCtrl|modAlt) == modCtrl|modAlt {
+		p.Modifiers &^= modCtrl | modAlt
+	}
+	// Ctrl or Meta make a shortcut, which types nothing.
+	shortcut := p.Modifiers&(modCtrl|modMeta) != 0
+	switch {
+	case ev.Type == "keyup":
+		p.Type = input.DispatchKeyEventTypeKeyUp
+	case printable && !shortcut:
+		p.Text = ev.Key // a printable key also needs its text, or nothing is typed
+	case ev.Key == "Enter":
+		p.Text = "\r" // without it a form is not submitted
+	default:
+		p.Type = input.DispatchKeyEventTypeRawKeyDown
+	}
+	return p
 }
 
 func mouseButton(b string) input.MouseButton {
