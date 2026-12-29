@@ -87,7 +87,8 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
   <section id="gateway">
     <h2>strava-gateway</h2>
     <p class="sub">Your activities, heart rate, power and routes over an API shaped like Strava's v3, with a web page to sign in, watch the sync and manage tokens.</p>
-<pre>docker run -d --name strava-gateway -p 127.0.0.1:8091:8091 -v strava-gateway:/data ghcr.io/mrcodeeu/strava-gateway:latest
+<pre>docker run -d --name strava-gateway -p 127.0.0.1:8091:8091 \
+  -v strava-gateway:/data ghcr.io/mrcodeeu/strava-gateway:latest
 docker exec strava-gateway cat /data/setup-code</pre>
     <p class="sub">Open <code>http://127.0.0.1:8091</code> and enter the code. Put TLS in front before exposing it. <a href="https://github.com/MrCodeEU/glucava/blob/main/docs/GATEWAY.md">Full guide</a></p>
     <div class="shots">
