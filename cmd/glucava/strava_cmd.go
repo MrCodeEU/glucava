@@ -14,7 +14,7 @@ import (
 	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
-// stravaCommand adds "glucava strava cookies|check|list". None of them change
+// stravaCommand adds "glucava strava cookies|check|list|probe". None of them change
 // anything on Strava, and none print cookie values.
 func stravaCommand(app core.App) *cobra.Command {
 	cmd := &cobra.Command{
@@ -193,7 +193,24 @@ func stravaCommand(app core.App) *cobra.Command {
 	}
 	list.Flags().BoolVar(&raw, "raw", false, "print the raw JSON response")
 
-	cmd.AddCommand(cookies, check, list)
+	probe := &cobra.Command{
+		Use:   "probe [activity-id]",
+		Short: "Read-only: report which data the web session serves (key names, not values)",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			w, err := writerFromVault(app)
+			if err != nil {
+				return err
+			}
+			var id string
+			if len(args) == 1 {
+				id = args[0]
+			}
+			return w.Probe(cmd.Context(), id, cmd.OutOrStdout())
+		},
+	}
+
+	cmd.AddCommand(cookies, check, list, probe)
 	return cmd
 }
 

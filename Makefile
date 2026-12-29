@@ -1,4 +1,4 @@
-.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom strava-check strava-photo strava-hr strava-list strava-cookies shot mailshot site reset-mock reset-real clean
+.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom strava-check strava-photo strava-hr strava-list strava-probe strava-cookies shot mailshot site reset-mock reset-real clean
 
 SHELL := /bin/bash
 BIN := glucava
@@ -66,6 +66,9 @@ strava-photo: build ## dry run of the chart photo upload, three methods, never s
 strava-hr: build ## read-only: where does Strava serve heart rate? make strava-hr ID=12345
 	@test -n "$(ID)" || { echo "usage: make strava-hr ID=<activity id>"; exit 1; }
 	./$(BIN) strava check $(ID) --hr --dir $(REAL_DIR)
+
+strava-probe: build ## read-only: what data does the web session serve? make strava-probe [ID=12345]
+	./$(BIN) strava probe $(ID) --dir $(REAL_DIR)
 
 strava-list: build ## raw recent-activities JSON: make strava-list
 	./$(BIN) strava list --raw --dir $(REAL_DIR)
