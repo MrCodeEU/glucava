@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-29
+
+### Changed
+- The README and website present the project as your Strava data on your own server: the gateway, the Home Assistant integration and the glucose feature.
+- `docker-compose.gateway.yml` uses the published image.
+- The gateway's activity tiles no longer wrap their values.
+
 ## [0.10.0] - 2026-12-29
 
 ### Changed

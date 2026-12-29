@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Glucava: your glucose on your Strava activities</title>
-<meta name="description" content="Self-hosted and open source: Glucava adds time in range, min, max, average and a sparkline from your CGM to every Strava activity.">
+<title>Glucava: your Strava data on your own server</title>
+<meta name="description" content="Self-hosted and open source: your Strava data without an API subscription, in Home Assistant, and with your glucose numbers on your activities.">
 <meta name="color-scheme" content="light dark">
 <meta property="og:title" content="Glucava">
-<meta property="og:description" content="Your glucose numbers, on your Strava activities. Self-hosted, open source.">
-<meta property="og:image" content="https://mrcodeeu.github.io/glucava/img/ui-activity-light.png">
+<meta property="og:description" content="Your Strava data on your own server. Self-hosted, open source.">
+<meta property="og:image" content="https://mrcodeeu.github.io/glucava/img/gateway-activity-light.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
 :root {
@@ -66,8 +66,9 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
   <header class="top">
     <a class="brand" href="#"><img src="favicon.svg" alt="">glucava</a>
     <nav>
-      <a href="#how">How it works</a>
-      <a href="#features">Features</a>
+      <a href="#gateway">Gateway</a>
+      <a href="#homeassistant">Home Assistant</a>
+      <a href="#glucose">Glucose</a>
       <a href="#screens">Screenshots</a>
       <a href="#start">Quick start</a>
       <a href="https://github.com/MrCodeEU/glucava">GitHub</a>
@@ -75,17 +76,47 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
   </header>
 
   <div class="hero">
-    <h1>Your glucose, on your Strava activities.</h1>
-    <p class="lead">After a run, Glucava adds your time in range, lowest, highest and average glucose, plus a sparkline, to the activity description. Self-hosted, open source, and your health data stays on your own server.</p>
-    <div class="example">🩸 TIR 92% | min 78 | max 164 | avg 112 mg/dL<br>▁▂▃▃▄▅▄▃▃▂▂▃</div>
+    <h1>Your Strava data, on your own server.</h1>
+    <p class="lead">No API subscription. A small gateway signs in to Strava's website for you, keeps your activities in your own database, and hands them to Home Assistant, your scripts, or your glucose tracking. Self-hosted and open source.</p>
     <div class="buttons">
-      <a class="btn primary" href="#start">Get started</a>
+      <a class="btn primary" href="#gateway">Get started</a>
       <a class="btn" href="https://github.com/MrCodeEU/glucava">View on GitHub</a>
     </div>
   </div>
 
+  <section id="gateway">
+    <h2>strava-gateway</h2>
+    <p class="sub">Your activities, heart rate, power and routes over an API shaped like Strava's v3, with a web page to sign in, watch the sync and manage tokens.</p>
+<pre>docker run -d --name strava-gateway -p 127.0.0.1:8091:8091 \
+  -v strava-gateway:/data ghcr.io/mrcodeeu/strava-gateway:latest
+docker exec strava-gateway cat /data/setup-code</pre>
+    <p class="sub">Open <code>http://127.0.0.1:8091</code> and enter the code. Put TLS in front before exposing it. <a href="https://github.com/MrCodeEU/glucava/blob/main/docs/GATEWAY.md">Full guide</a></p>
+    <div class="shots">
+      <figure>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="img/gateway-activity-dark.png"><img src="img/gateway-activity-light.png" alt="One activity with its route and elevation" loading="lazy"></picture>
+        <figcaption>One activity, with route and charts. Made-up data.</figcaption>
+      </figure>
+      <figure>
+        <picture><source media="(prefers-color-scheme: dark)" srcset="img/gateway-activities-dark.png"><img src="img/gateway-activities-light.png" alt="List of activities" loading="lazy"></picture>
+        <figcaption>Everything that has been synced.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="homeassistant">
+    <h2>Home Assistant</h2>
+    <p class="sub">Latest activity, the latest of each sport, and ride, run and swim totals as sensors. Needs Home Assistant 2026.11 or newer and a running gateway.</p>
+    <p><a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=MrCodeEU&amp;repository=ha-strava-gateway&amp;category=integration">Add to Home Assistant</a> · <a href="https://github.com/MrCodeEU/ha-strava-gateway">ha-strava-gateway on GitHub</a></p>
+  </section>
+
+  <section id="glucose">
+    <h2>Glucava: your glucose on your activities</h2>
+    <p class="sub">After a run, Glucava adds your time in range, lowest, highest and average glucose, plus a sparkline, to the activity description. Your health data stays on your own server.</p>
+    <div class="example">🩸 TIR 92% | min 78 | max 164 | avg 112 mg/dL<br>▁▂▃▃▄▅▄▃▃▂▂▃</div>
+  </section>
+
   <section id="how">
-    <h2>How it works</h2>
+    <h2>How the glucose part works</h2>
     <p class="sub">One small service that runs next to your other self-hosted things.</p>
     <div class="steps">
       <div class="card"><h3>You finish an activity</h3><p>Glucava notices it by polling Strava, or immediately when your phone calls its trigger endpoint (Tasker, Apple Shortcuts).</p></div>
@@ -146,8 +177,8 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
   </section>
 
   <section id="start">
-    <h2>Quick start</h2>
-    <p class="sub">Docker, plus a TLS reverse proxy in front. Full guide, including scripted setup, in the README.</p>
+    <h2>Run Glucava</h2>
+    <p class="sub">Glucava and the gateway together, with Docker and a TLS reverse proxy in front. Full guide, including scripted setup, in the README.</p>
 <pre>git clone https://github.com/MrCodeEU/glucava &amp;&amp; cd glucava
 export GATEWAY_WRITE_TOKEN="$(openssl rand -base64 32)"
 export GATEWAY_ADMIN_PASSWORD='long-random-password'
@@ -160,7 +191,7 @@ docker compose up -d --build</pre>
     <h2>Honest limits</h2>
     <div class="note">
       <p><strong>Not a medical device.</strong> Glucava copies numbers from your CGM into a Strava description for your own reference. It does not measure, diagnose, alarm or advise, and must never be used for treatment decisions or as a replacement for your CGM app's alarms.</p>
-      <p><strong>Strava has no free API.</strong> Glucava edits the description through a headless Chrome session with your own cookies. That may breach Strava's terms of service; the session is yours and the volume is low, but the risk is yours. Strava can also change its page, which is what the canary is for.</p>
+      <p><strong>Strava has no free API.</strong> The gateway reads and writes through a headless Chrome session with your own cookies. That may breach Strava's terms of service; the session is yours and the volume is low, but the risk is yours. Strava can also change its page, which is what the canary is for.</p>
       <p><strong>Live source:</strong> Dexcom Share today. Libre, Glooko and Nightscout exports can be imported. Not affiliated with or endorsed by Strava, Dexcom, Abbott, Glooko or Nightscout.</p>
     </div>
   </section>

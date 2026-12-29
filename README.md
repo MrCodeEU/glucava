@@ -3,26 +3,56 @@
 [![CI](https://github.com/MrCodeEU/glucava/actions/workflows/ci.yml/badge.svg)](https://github.com/MrCodeEU/glucava/actions/workflows/ci.yml)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 
-Free and self-hosted. After a Strava activity ends, Glucava adds your Dexcom glucose stats (time in range, min, max, average, sparkline) to its description:
+Your Strava data on your own server, without an API subscription. Three parts, use what you need:
+
+| Part | What it does | Needs |
+|---|---|---|
+| [**strava-gateway**](#strava-gateway) | Copies your activities and streams into your own database and serves them over a Strava-shaped API, with a web page | a Strava account |
+| [**Home Assistant integration**](#home-assistant) | Your latest activities and totals as sensors | the gateway |
+| [**Glucava**](#glucava-glucose-on-your-activities) | Writes your glucose numbers into each activity's description | the gateway and a CGM |
+
+Everything on Strava happens through a headless Chrome session with your own cookies, because Strava's API is paywalled.
+
+> These are independent projects, not affiliated with or endorsed by Strava, Home Assistant, Dexcom, Abbott, Glooko or Nightscout; those names belong to their owners. Automating Strava's website may breach Strava's terms of service (see [SECURITY.md](SECURITY.md)). The session is your own and the volume is low, but the risk is yours.
+
+## strava-gateway
+
+```sh
+docker run -d --name strava-gateway -p 127.0.0.1:8091:8091 -v strava-gateway:/data ghcr.io/mrcodeeu/strava-gateway:latest
+docker exec strava-gateway cat /data/setup-code
+```
+
+Open `http://127.0.0.1:8091`, enter the code, choose a password, then sign in to Strava on the **Strava** page. Create a token on the **Tokens** page and:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8091/api/v3/athlete/activities
+```
+
+It reads your history slowly, 10 activities every 30 minutes by default, so a few hundred take about a day. Put TLS in front before exposing it. [Full guide](docs/GATEWAY.md): pages, endpoints, what differs from Strava's API.
+
+<p>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/gateway-activity-dark.png"><img src="docs/img/gateway-activity-light.png" alt="The gateway: one activity with its route and elevation" width="49%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/gateway-activities-dark.png"><img src="docs/img/gateway-activities-light.png" alt="The gateway: list of activities" width="49%"></picture>
+</p>
+
+## Home Assistant
+
+[ha-strava-gateway](https://github.com/MrCodeEU/ha-strava-gateway) shows your Strava activities and totals as Home Assistant sensors. Needs Home Assistant 2026.11 or newer.
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=MrCodeEU&repository=ha-strava-gateway&category=integration)
+
+## Glucava: glucose on your activities
+
+After a Strava activity ends, Glucava adds your Dexcom glucose stats (time in range, min, max, average, sparkline) to its description:
 
 ```
 🩸 TIR 92% | min 78 | max 164 | avg 112 mg/dL
 ▁▂▃▃▄▅▄▃▃▂▂▃
 ```
 
-Strava's API is paywalled, so everything on Strava happens through a headless Chrome session with your own cookies. That part is its own service, [`strava-gateway`](docs/GATEWAY.md): it holds the session and serves your activities over a Strava-shaped API. Glucava (PocketBase + web UI) talks to it and needs no browser of its own.
-
 > **Not a medical device.** Glucava copies numbers from your CGM into a Strava description for your own reference. It does not measure, diagnose, alarm or advise, and it must never be used for treatment decisions or as a replacement for your CGM app's alarms. It can be wrong, late or silent (a source can be down, a timestamp off, Strava's page can change). Use at your own risk; see the warranty disclaimer in the [license](LICENSE).
->
-> Glucava is an independent project. It is not affiliated with or endorsed by Strava, Dexcom, Abbott, Glooko or Nightscout; those names belong to their owners. Automating Strava's web UI may breach Strava's terms of service (see [SECURITY.md](SECURITY.md)); the session is your own and the volume is low, but the risk is yours.
 
-## Home Assistant
-
-[ha-strava-gateway](https://github.com/MrCodeEU/ha-strava-gateway) shows your Strava activities and totals as Home Assistant sensors. It reads from the gateway and works without Glucava or any glucose data. Needs Home Assistant 2026.11 or newer.
-
-[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=MrCodeEU&repository=ha-strava-gateway&category=integration)
-
-## Screenshots
+### Screenshots
 
 All from demo mode (`make mock`), so the data is made up. The UI follows your light or dark preference.
 
@@ -46,7 +76,7 @@ Notification emails (HTML with a plain-text fallback, inline charts drawn by glu
 <img src="docs/img/mail-alert.png" alt="Alert email" width="32%">
 </p>
 
-## Quick start
+### Quick start
 
 ```sh
 make mock          # fake Strava + Dexcom data, http://127.0.0.1:8090 (make help lists all targets)
@@ -69,7 +99,7 @@ Set your own `GLUCAVA_ADMIN_EMAIL` and `GLUCAVA_ADMIN_PASSWORD` in `docker-compo
 
 For development without Docker: put `GATEWAY_WRITE_TOKEN` and `GATEWAY_ADMIN_PASSWORD` in `.env`, then run `make gateway` and `make run` in two terminals.
 
-## Usage
+### Usage
 
 - **Polling:** Settings → poll interval. New activities from the last 24 h are processed as soon as they finish; the description text uses activity-only glucose (start minus "Minutes before start" through end) and never waits on anything else.
 - **Post window and delayed reprocess:** "Minutes after end" (`post_minutes`) only widens the *chart photo*'s curve with cooldown glucose after the activity; it plays no part in the description text. Dexcom Share can also lag a few minutes behind the wall clock, so the very last readings are sometimes still missing at the moment an activity ends or its Post window closes. "Reprocess once more after (minutes)" (`post_buffer_minutes`, default 5, 0 turns it off) automatically reprocesses the activity once more after that buffer, refreshing the stats and description text with whatever readings arrived since, and is also when the chart photo's *first* upload happens if the chart is on — never earlier, since a photo cannot be replaced once attached. Turning the buffer off (0) goes back to attaching the chart immediately after the Post window.
@@ -80,7 +110,7 @@ For development without Docker: put `GATEWAY_WRITE_TOKEN` and `GATEWAY_ADMIN_PAS
 - **By id:** the **Strava session** page has a "Process a specific activity" field for an activity the poller never saw at all (e.g. it predates glucava, or is older than the polling window). It asks the gateway for that id, same as Reprocess otherwise.
 - **Delete:** the activity page has a "Delete" button, with a confirmation dialog, that removes glucava's own record only. It never touches Strava beyond a best-effort attempt to restore the original description first, if one was saved; that attempt failing (e.g. the activity is already gone from Strava) does not stop the local delete. Use this to clean up after an activity you deleted on Strava — glucava recognises that case (the edit page redirects elsewhere) and stops retrying it, but does not delete its own record for it automatically.
 - **Notifications:** ntfy, webhook (HMAC-signed) or email on failures and expired sessions. Email is set up under Settings → Email (SMTP host, credentials, recipient); `GLUCAVA_SMTP_*` (below) can seed it on first start. Emails are HTML cards with an icon, a plain-text fallback, an inline glucose chart in the activity summary and a time-in-range bar chart in the weekly one (drawn by glucava itself, embedded in the mail, nothing loaded from the internet), and link back to the right page of the web UI when a public URL is set. Two optional summaries, both off by default and email-only: a summary after each processed activity and a weekly summary (Monday, 08:00 in the server's time zone (set `TZ` in a container), for the week before).
-- **Chart photo (experimental, off by default):** with `chart_image` on, glucava also attaches the glucose chart to the activity as a photo, once per activity (a reprocess never adds a second one, and glucava cannot delete photos). It drives Strava's edit page like the description write, so it depends on the photo file input there: `glucava strava inspect <id>` reports whether the input is found, and it is a "no photo control" failure alert if not. Note that Strava may use a first photo as the activity's cover instead of the map. The look (theme, size, shaded ranges, dots, line thickness) is set under Settings, with a live preview that updates as you change the options; with the option on, each activity page also shows the exact image. The activity-span and target-range shading, the out-of-range dots, the heart rate curve and the elevation profile (`chart_elevation`, a faint terrain silhouette behind the glucose curve, fetched from Strava the same way heart rate is) are each a toggleable "panel" that can also be reordered (`chart_panel_order`): where activity and target-range shading overlap, whichever is listed later wins.
+- **Chart photo (experimental, off by default):** with `chart_image` on, glucava also attaches the glucose chart to the activity as a photo, once per activity (a reprocess never adds a second one, and glucava cannot delete photos). It drives Strava's edit page like the description write, so it depends on the photo file input there: `make gateway-check <id>` reports whether the input is found, and it is a "no photo control" failure alert if not. Note that Strava may use a first photo as the activity's cover instead of the map. The look (theme, size, shaded ranges, dots, line thickness) is set under Settings, with a live preview that updates as you change the options; with the option on, each activity page also shows the exact image. The activity-span and target-range shading, the out-of-range dots, the heart rate curve and the elevation profile (`chart_elevation`, a faint terrain silhouette behind the glucose curve, fetched from Strava the same way heart rate is) are each a toggleable "panel" that can also be reordered (`chart_panel_order`): where activity and target-range shading overlap, whichever is listed later wins.
 - **Heart rate:** with `hr_read` on (default) glucava reads the activity's heart rate from Strava's web session when it processes an activity, thins it to about 300 points and keeps it per activity, like the glucose readings. It shows on the activity page (average, max, min), in the activity summary email, in the activities CSV (`hr_avg`, `hr_max`, `hr_min`), and as a second curve on the chart photo (`chart_hr`). An activity without heart rate data is processed as before; a failed read is logged and never fails the run. To fill it for an activity processed earlier, reprocess it.
 - **Chart lead-in:** the chart photo starts `chart_pre_minutes` (default 30) before the activity so you see where glucose came from. Only the chart uses this; the description numbers keep using `pre_minutes`.
 - **Custom description text:** Settings → Description text lets you replace the wording written to Strava. Pick a built-in preset (Default, Minimal, Clinical, Emoji, Numbers only), or write your own [Go `text/template`](https://pkg.go.dev/text/template) using `{{.TIR}}`, `{{.TIRWindow}}`, `{{.Min}}`, `{{.Max}}`, `{{.Avg}}`, `{{.StdDev}}`, `{{.CV}}`, `{{.GMI}}`, `{{.VeryLow}}`, `{{.VeryHigh}}`, `{{.Unit}}`, `{{.Distance}}`, `{{.Elevation}}`, `{{.Pace}}` and `{{.Sparkline}}` (`{{if .Sparkline}}...{{end}}` to only draw it when there is one). `{{.TIR}}` covers the activity window (`pre_minutes` lead-in, nothing after); `{{.TIRWindow}}` covers the wider window the chart photo draws from (`chart_pre_minutes`/`post_minutes`) — the chart and the description can legitimately show different percentages for the same activity, since they cover different spans, and `{{.TIRWindow}}` is how to show or explain that in the text too. If `post_minutes` is set, `{{.TIRWindow}}` starts out computed from whatever glucose data has arrived so far and is corrected on the delayed reprocess pass once the rest lands (same as the chart photo). `{{.Distance}}` (e.g. "12.02 km") and `{{.Elevation}}` (e.g. "143 m") are the activity's totals from Strava's own listing; `{{.Pace}}` is a single sport-aware field already in the right unit and label (pace for Run/TrailRun/Walk/Hike/Swim, speed for Ride/VirtualRide/EBikeRide/Handcycle), empty for a sport with no meaningful distance metric (Workout, WeightTraining, …) or a manual/trainer entry with no distance recorded. The preview updates as you type, using your latest activity or made-up sample data, before anything is saved; an invalid template is rejected on save, and — as a backstop — falls back to the default rather than skip an activity if one somehow got through anyway. Scriptable as `description_template`, like every other setting.

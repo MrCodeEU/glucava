@@ -1,4 +1,4 @@
-.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom shot mailshot site reset-mock reset-real clean gateway-build gateway gateway-sync gateway-token gateway-cookies gateway-image gateway-up gateway-down gateway-check gateway-photo gateway-probe gateway-list gateway-cookies-status gateway-secret gateway-css gateway-setup-code gateway-alone-up gateway-alone-down
+.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom shot mailshot site reset-mock reset-real clean gateway-build gateway gateway-sync gateway-token gateway-cookies gateway-image gateway-up gateway-down gateway-check gateway-photo gateway-probe gateway-list gateway-cookies-status gateway-secret gateway-css gateway-setup-code gateway-alone-up gateway-alone-down gateway-shot
 
 SHELL := /bin/bash
 BIN := glucava
@@ -73,6 +73,9 @@ glucose-import: build ## import a CGM export: make glucose-import FILE=export.cs
 
 shot: ## screenshots of a running mock into ./shots (needs CHROME_PATH); SHOTFLAGS=-matrix for every page x 2 widths x 2 themes
 	go run ./tools/shot -url http://$(ADDR) -out shots -password $(DEMO_PW) $(SHOTFLAGS)
+
+gateway-shot: ## screenshots of the gateway with made-up data into docs/img (needs CHROME_PATH)
+	go run ./tools/gwshot -out docs/img
 
 mailshot: ## render sample notification emails to docs/img (needs CHROME_PATH)
 	go run ./tools/mailshot -out docs/img
