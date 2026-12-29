@@ -43,14 +43,24 @@ func (s *Store) NewToken(ctx context.Context, write bool) (string, error) {
 }
 
 type api struct {
-	store  *Store
-	writer Writer // nil: the write endpoints are not served
-	now    func() time.Time
+	Options
+	store *Store
+	now   func() time.Time
 }
 
-// Handler serves the API. A nil writer leaves it read-only.
-func Handler(store *Store, writer Writer) http.Handler {
-	a := &api{store: store, writer: writer, now: time.Now}
+// Options are what the API needs beyond the store. Without a Writer and a
+// Syncer it is read-only.
+type Options struct {
+	Writer Writer
+	Syncer *Syncer
+	// WriteToken is an extra write token from the configuration, so that two
+	// services can share one without a setup step. Empty means none.
+	WriteToken string
+}
+
+// Handler serves the API.
+func Handler(store *Store, o Options) http.Handler {
+	a := &api{Options: o, store: store, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -64,10 +74,16 @@ func Handler(store *Store, writer Writer) http.Handler {
 	} {
 		mux.HandleFunc("GET "+path, a.serve(false, h))
 	}
-	if writer != nil {
+	if a.Writer != nil {
 		mux.HandleFunc("GET /api/v3/activities/{id}/description", a.serve(true, a.description))
 		mux.HandleFunc("PUT /api/v3/activities/{id}", a.serve(true, a.update))
 		mux.HandleFunc("POST /api/v3/activities/{id}/photos", a.serve(true, a.photo))
+		mux.HandleFunc("GET /api/v3/activities/{id}/check", a.serve(true, a.check))
+		mux.HandleFunc("GET /api/v3/session", a.serve(true, a.session))
+	}
+	if a.Syncer != nil {
+		mux.HandleFunc("POST /api/v3/sync", a.serve(true, a.sync))
+		mux.HandleFunc("POST /api/v3/activities/{id}/refresh", a.serve(true, a.refresh))
 	}
 	return mux
 }
@@ -89,7 +105,7 @@ func (a *api) allowed(ctx context.Context, token string, write bool) (bool, erro
 	if !write {
 		keys = append(keys, keyToken)
 	}
-	ok := false
+	ok := a.WriteToken != "" && subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(hashToken(a.WriteToken))) == 1
 	for _, k := range keys {
 		want, set, err := a.store.Get(ctx, k)
 		if err != nil {

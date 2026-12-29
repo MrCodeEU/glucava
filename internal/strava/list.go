@@ -12,18 +12,9 @@ import (
 )
 
 // listPath is the JSON endpoint behind Strava's "My Activities" training log.
-// It is unofficial and unverified; run "glucava strava list --raw" to see the
+// It is unofficial and unverified; run "strava-gateway list --raw" to see the
 // real response and adjust ParseTrainingActivities if the field names differ.
 const listPath = "/athlete/training_activities"
-
-// ListRecent returns the newest activities from the logged-in web session.
-func (w *Writer) ListRecent(ctx context.Context, limit int) ([]Activity, error) {
-	raw, err := w.FetchRecentRaw(ctx, limit)
-	if err != nil {
-		return nil, err
-	}
-	return ParseTrainingActivities(raw, w.cfg.Location)
-}
 
 // FetchRecentRaw returns the unparsed JSON from the training log endpoint.
 func (w *Writer) FetchRecentRaw(ctx context.Context, limit int) ([]byte, error) {
@@ -47,54 +38,6 @@ func (w *Writer) FetchRecentRaw(ctx context.Context, limit int) ([]byte, error) 
 		return w.exportCookies(ctx)
 	})
 	return body, err
-}
-
-// maxFindPages bounds how many pages FindActivity will page through before
-// giving up, so a bad id can't turn into an unbounded fetch loop.
-const maxFindPages = 10
-
-// findPageSize is per_page for FindActivity's paging; smaller than the
-// default fetch limit so it costs less per page while still covering
-// months of activity history within maxFindPages.
-const findPageSize = 30
-
-// FindActivity looks up a single activity by Strava id, paging through the
-// training log (newest first) until it is found or maxFindPages is
-// exhausted. Unlike ListRecent, this can find an activity the poller never
-// queued, e.g. because it predates this app or is older than its MaxAge, so
-// it can be processed by hand from the web UI.
-func (w *Writer) FindActivity(ctx context.Context, stravaID string) (*Activity, error) {
-	var found *Activity
-	err := w.withBrowser(ctx, func(ctx context.Context) error {
-		loc, err := w.navigate(ctx, w.cfg.BaseURL+"/dashboard")
-		if err != nil {
-			return err
-		}
-		if isLoginURL(loc) {
-			return ErrSessionExpired
-		}
-		for page := 1; page <= maxFindPages; page++ {
-			raw, err := w.fetchActivitiesJSON(ctx, findPageSize, page)
-			if err != nil {
-				return err
-			}
-			acts, err := ParseTrainingActivities(raw, w.cfg.Location)
-			if err != nil {
-				return err
-			}
-			if len(acts) == 0 {
-				break // no more pages
-			}
-			for i := range acts {
-				if acts[i].StravaID == stravaID {
-					found = &acts[i]
-					return w.exportCookies(ctx)
-				}
-			}
-		}
-		return w.exportCookies(ctx)
-	})
-	return found, err
 }
 
 // fetchActivitiesJSON fetches one page of the training log. It assumes the

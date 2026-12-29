@@ -9,7 +9,7 @@ make hooks     # pre-commit: gofmt, vet, lint. pre-push: race tests, govulncheck
 make mock      # fake Strava and Dexcom data on http://127.0.0.1:8090 (login: demo@example.test / demo-password-123)
 make dev       # REAL services, go run, data in .data (settings from .env, see .env.example)
 make run       # same with the built binary
-make help      # all targets (cli, token, dexcom, strava-cookies, strava-check, strava-list, reset-*)
+make help      # all targets (cli, token, dexcom, gateway-*, reset-*)
 make check     # everything CI runs
 ```
 
@@ -25,10 +25,10 @@ Set `CHROME_PATH` to run the browser tests; without a Chrome they are skipped. O
 | `internal/canary` | daily dry run of the edit page |
 | `internal/ingest` | stores live readings continuously |
 | `internal/stats`, `internal/render` | TIR/min/max/avg, sparkline, description block and merge/strip |
-| `internal/strava` | chromedp writer, cookie handling, remote sign-in browser, activity listing, dry run, `probe`. Imports nothing else from Glucava, as it will move into the Strava gateway |
-| `cmd/strava-gateway`, `internal/gateway` | Strava-shaped read API over synced data, see `docs/GATEWAY.md` |
-| `internal/stravajobs` | adapts `internal/strava` to the types and errors of `internal/jobs` |
-| `internal/poll` | finds new activities from the web session |
+| `internal/strava` | chromedp writer, cookie handling, remote sign-in browser, training log, streams, dry runs. Used only by the gateway and imports nothing else from Glucava |
+| `cmd/strava-gateway`, `internal/gateway` | the Strava service: sync, Strava-shaped API, writes, sign-in page. See `docs/GATEWAY.md` |
+| `internal/gatewayclient` | how Glucava calls the gateway; implements the `jobs`, `poll`, `canary` and web interfaces |
+| `internal/poll` | finds new activities through the gateway |
 | `internal/trigger`, `internal/tokens` | `POST /api/trigger` and `gst_` bearer tokens |
 | `internal/digest` | per-activity, weekly and monthly health messages and their schedulers |
 | `internal/gap` | alerts once when no glucose reading has arrived for too long |
@@ -45,7 +45,7 @@ Set `CHROME_PATH` to run the browser tests; without a Chrome they are skipped. O
 
 1. The poller or `POST /api/trigger` enqueues an activity (deduped by Strava id).
 2. `Processor` loads glucose for the activity window (stored samples are the fallback when the source has aged out), computes stats, and renders a block.
-3. The Strava writer opens the edit page with the stored cookies. The merge callback first saves the original description, then replaces only the `🩸` block. The writer verifies the saved text by reloading the page.
+3. The gateway reads the description from the edit page; the merge callback first saves the original, then replaces only the `🩸` block. The gateway writes it only if the text is unchanged since the read, and verifies it by reloading the page.
 Before step 3 saves anything, `Processor` checks that only glucava's own block changed (`render.PreservesText`); if not, it fails with `ErrUnsafeMerge` and writes nothing.
 4. Failures become `events`; the dispatcher sends them to ntfy/webhook/email (outbox pattern, cooldown, max age) and adds a web UI link from the public URL (`notify.LinkFor`). Summaries bypass the outbox: `Queue.OnDone` (first successful run only) and `digest.Weekly` build messages in `internal/digest` and `sendSummary` (cmd/glucava/main.go) mails them if the matching setting is on. They are email-only. The canary records a `canary_failed` event when the edit page no longer looks right.
 
@@ -55,14 +55,14 @@ Before step 3 saves anything, `Processor` checks that only glucava's own block c
 - The UI is server-rendered. Interactivity is Datastar (`data-on:click="@post(...)"`), with SSE responses. Anything put inside an inline JS string goes through `jsQuote`. Activity ids must match `^\d+$` before use.
 - Styling is hand-written CSS in `internal/web/static/app.css` using `data-component` / `data-variant` attributes. No inline scripts (the CSP forbids them).
 - PocketBase collections have nil API rules; only server code touches them.
-- Settings: one rule set in `store.Config` (`Validate`, `configKeys`), shared by the web form and `glucava config`. Secrets live in the vault, not in `Config`. Operational values (timings, selectors) are env vars parsed in `cmd/glucava/tuning.go`.
+- Settings: one rule set in `store.Config` (`Validate`, `configKeys`), shared by the web form and `glucava config`. Secrets live in the vault, not in `Config`. Operational values are env vars parsed in `cmd/glucava/tuning.go`, Strava selectors in `cmd/strava-gateway/tools.go`.
 - Schema changes are new numbered files in `internal/migrations`. Never edit an applied migration.
 - Tests that need a PocketBase app import `github.com/pocketbase/pocketbase/migrations` and call `app.RunAllMigrations()` (see `internal/store/pb_test.go`).
 - Commits: conventional style (`feat:`, `fix:`, `chore:`). `main` is protected: open a PR; the `check` job must pass.
 
 ## Unverified against the real services
 
-The Dexcom endpoints were written from memory and tested only against mocks (the Strava description write, activity listing, chart upload and remote sign-in are confirmed; see AGENTS.md). Verify them first with a real session: `glucava strava check`, `strava list --raw`, `dexcom set`. Selector candidates live in `internal/strava/writer.go` (`DefaultSelectors`).
+The Dexcom endpoints were written from memory and tested only against mocks (the Strava description write, activity listing, chart upload and remote sign-in are confirmed; see AGENTS.md). Verify them first with a real session: `make gateway-check`, `make gateway-list`, `dexcom set`. Selector candidates live in `internal/strava/writer.go` (`DefaultSelectors`).
 
 ## Manual testing
 

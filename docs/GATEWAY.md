@@ -1,8 +1,8 @@
 # Strava gateway
 
 `strava-gateway` copies your Strava data through a signed-in browser into SQLite
-and serves it over an API shaped like Strava's v3. It is under
-development: Glucava does not use it yet, and no image is published.
+and serves it over an API shaped like Strava's v3. Glucava reaches
+Strava only through it.
 
 ## Run
 
@@ -35,6 +35,13 @@ exposing it. The password and tokens would otherwise travel in the clear.
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8091/api/v3/athlete/activities
 ```
 
+`GATEWAY_WRITE_TOKEN` (32 characters or more) is an extra write token taken from
+the environment, so Glucava and the gateway can share one without a setup step.
+
+If Strava changes its edit page, `GATEWAY_STRAVA_SELECTOR_DESCRIPTION` and
+`GATEWAY_STRAVA_SELECTOR_SAVE` (JSON arrays of CSS selectors) are tried before
+the built-in ones. `GATEWAY_USER_AGENT` overrides the browser's user agent.
+
 ## Sync
 
 The first run lists the whole history. Activity pages and streams are then read
@@ -54,6 +61,10 @@ page is read once, so later kudos and comments are not picked up.
 | `GET /api/v3/activities/{id}/description` | Write token. Read live from Strava. Not in Strava's API |
 | `PUT /api/v3/activities/{id}` | Write token. JSON `description` and `expected_description`; answers 409 if the text changed |
 | `POST /api/v3/activities/{id}/photos` | Write token. PNG as the body. Not in Strava's API |
+| `GET /api/v3/activities/{id}/check` | Write token. Dry run on the edit page. Not in Strava's API |
+| `GET /api/v3/session` | Write token. 503 when the Strava session expired. Not in Strava's API |
+| `POST /api/v3/sync` | Write token. Look for new activities now. Not in Strava's API |
+| `POST /api/v3/activities/{id}/refresh` | Write token. Read the page and streams now if not done. Not in Strava's API |
 | `GET /health` | No token needed |
 
 Values such as speeds, heart rate averages and the map are computed from the

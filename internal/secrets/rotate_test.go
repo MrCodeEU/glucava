@@ -25,7 +25,7 @@ func newVault(t *testing.T) *Vault {
 
 func TestReencryptMovesEverythingToTheNewKey(t *testing.T) {
 	v := newVault(t)
-	for name, val := range map[string]string{NameDexcomPassword: "pw", NameStravaCookies: "cookies"} {
+	for name, val := range map[string]string{NameDexcomPassword: "pw", NameNtfyToken: "cookies"} {
 		if err := v.Set(name, val); err != nil {
 			t.Fatal(err)
 		}
@@ -41,7 +41,7 @@ func TestReencryptMovesEverythingToTheNewKey(t *testing.T) {
 		t.Error("old key still opens the value")
 	}
 	v.Cipher = next
-	if got, ok, err := v.Get(NameStravaCookies); err != nil || !ok || got != "cookies" {
+	if got, ok, err := v.Get(NameNtfyToken); err != nil || !ok || got != "cookies" {
 		t.Errorf("Get = %q, %v, %v", got, ok, err)
 	}
 }
@@ -49,8 +49,8 @@ func TestReencryptMovesEverythingToTheNewKey(t *testing.T) {
 func TestReencryptIsAtomicWhenOneValueIsUnreadable(t *testing.T) {
 	v := newVault(t)
 	_ = v.Set(NameDexcomPassword, "pw")
-	_ = v.Set(NameStravaCookies, "cookies")
-	rec, _ := v.App.FindFirstRecordByData("secrets", "name", NameStravaCookies)
+	_ = v.Set(NameNtfyToken, "cookies")
+	rec, _ := v.App.FindFirstRecordByData("secrets", "name", NameNtfyToken)
 	rec.Set("ciphertext", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 	if err := v.App.Save(rec); err != nil {
 		t.Fatal(err)

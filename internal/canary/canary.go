@@ -13,12 +13,16 @@ import (
 
 	"github.com/MrCodeEU/glucava/internal/eventmsg"
 	"github.com/MrCodeEU/glucava/internal/jobs"
-	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
-// Inspector dry-runs the edit page without saving anything. *strava.Writer satisfies it.
+// Report is what a dry run on an edit page found.
+type Report struct {
+	LoggedIn, NotFound, FieldFound, SaveFound bool
+}
+
+// Inspector dry-runs the edit page without saving anything.
 type Inspector interface {
-	Inspect(ctx context.Context, stravaID string, includeHTML bool) (*strava.Report, error)
+	Inspect(ctx context.Context, stravaID string) (*Report, error)
 }
 
 // Store is the subset of jobs.Store the canary needs.
@@ -53,7 +57,7 @@ func (r *Runner) Once(ctx context.Context) error {
 		return nil // nothing processed yet; nothing to check against
 	}
 
-	rep, err := r.Inspector.Inspect(ctx, acts[0].StravaID, false)
+	rep, err := r.Inspector.Inspect(ctx, acts[0].StravaID)
 	if err != nil {
 		return r.fail(ctx, acts[0].StravaID, fmt.Sprintf("could not open the edit page: %v", err), eventmsg.KeyCanaryOpenFailed, map[string]any{"err": err.Error()})
 	}
@@ -69,9 +73,9 @@ func (r *Runner) Once(ctx context.Context) error {
 			Message: "canary: the most recently processed activity was not found on Strava (it may have been deleted); this check will keep reporting that until a different activity is processed",
 			MsgKey:  eventmsg.KeyCanaryNotFound,
 		})
-	case rep.DescriptionSelector == "":
+	case !rep.FieldFound:
 		return r.fail(ctx, acts[0].StravaID, "the description field was not found with the configured selectors", eventmsg.KeyCanaryNoField, nil)
-	case rep.SaveMethod == "":
+	case !rep.SaveFound:
 		return r.fail(ctx, acts[0].StravaID, "no way to save the form was found", eventmsg.KeyCanaryNoSave, nil)
 	}
 

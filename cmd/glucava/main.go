@@ -38,8 +38,6 @@ import (
 	"github.com/MrCodeEU/glucava/internal/secrets"
 	"github.com/MrCodeEU/glucava/internal/stats"
 	"github.com/MrCodeEU/glucava/internal/store"
-	"github.com/MrCodeEU/glucava/internal/strava"
-	"github.com/MrCodeEU/glucava/internal/stravajobs"
 	"github.com/MrCodeEU/glucava/internal/taskerprofile"
 	"github.com/MrCodeEU/glucava/internal/tokens"
 	"github.com/MrCodeEU/glucava/internal/trigger"
@@ -72,7 +70,7 @@ func main() {
 	// A failed command is not a usage error; skip the flag dump before the message.
 	app.RootCmd.SilenceUsage = true
 	app.RootCmd.Version = buildID
-	app.RootCmd.AddCommand(tokenCommand(app, toks), stravaCommand(app), dexcomCommand(app), userCommand(app), secretsCommand(app), dataCommand(app, st), glucoseCommand(app, st), configCommand(app, st))
+	app.RootCmd.AddCommand(tokenCommand(app, toks), dexcomCommand(app), userCommand(app), secretsCommand(app), dataCommand(app, st), glucoseCommand(app, st), configCommand(app, st))
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		if demoMode {
@@ -134,7 +132,6 @@ func main() {
 			lister       poll.Lister
 			session      web.SessionChecker
 			sourceName   string
-			remoteStart  func(ctx context.Context, ttl time.Duration) (*strava.RemoteSession, error)
 			findActivity func(ctx context.Context, stravaID string) (*jobs.Activity, error)
 			inspector    canary.Inspector
 		)
@@ -142,22 +139,21 @@ func main() {
 			if err := demo.Seed(ctx, st, time.Now()); err != nil {
 				return fmt.Errorf("seed demo data: %w", err)
 			}
-			if err := storeDemoCookies(vault); err != nil {
-				return err
-			}
 			writer, source, lister, session = &demo.Writer{Delay: 1500 * time.Millisecond}, demo.Source{}, &demo.Lister{Store: st}, demo.Session{}
 			sourceName = demo.SourceName
 		} else {
-			sw := stravajobs.New(newStravaWriter(vault, tun))
+			gw, err := gatewayFromEnv()
+			if err != nil {
+				return err
+			}
 			src, err := newSource(os.Getenv("GLUCAVA_SOURCE"), st, vault)
 			if err != nil {
 				return err
 			}
 			sourceName = src.name
-			writer, source, lister, session = sw, src.source, sw, sw
-			remoteStart = sw.StartRemote
-			findActivity = sw.FindActivity
-			inspector = sw
+			writer, source, lister, session = gw, src.source, gw, gw
+			findActivity = gw.FindActivity
+			inspector = gw
 		}
 
 		progress := jobs.NewProgress()
@@ -324,7 +320,7 @@ func main() {
 			SendTest: func(ctx context.Context) error {
 				return sendTest(ctx, channels(st, vault, demoMode), installTr(st).Get())
 			},
-			RemoteStart: remoteStart,
+			SignInURL: os.Getenv("GLUCAVA_GATEWAY_PUBLIC_URL"),
 			GlucoseTest: func(ctx context.Context) error {
 				_, err := source.Samples(ctx, time.Now().Add(-10*time.Minute), time.Now())
 				if errors.Is(err, glucose.ErrTooOld) {
@@ -382,21 +378,6 @@ func demoDefaults() {
 		}
 		slog.Info("demo mode: sign in with demo@example.test", "password", pw)
 	}
-}
-
-// storeDemoCookies stores harmless placeholder cookies so the Strava page shows a session.
-func storeDemoCookies(vault *secrets.Vault) error {
-	if _, ok, _ := vault.Get(secrets.NameStravaCookies); ok {
-		return nil
-	}
-	enc, err := strava.EncodeCookies([]strava.Cookie{
-		{Name: "_strava4_session", Value: "demo", Domain: ".strava.com", Path: "/", HTTPOnly: true, Secure: true},
-		{Name: "sp", Value: "demo", Domain: ".strava.com", Path: "/", Expires: time.Now().Add(180 * 24 * time.Hour)},
-	})
-	if err != nil {
-		return err
-	}
-	return vault.Set(secrets.NameStravaCookies, enc)
 }
 
 // sendTest delivers a test message to every configured channel.

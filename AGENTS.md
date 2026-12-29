@@ -9,8 +9,10 @@ state of the project, and things that will bite you if skipped.
 
 Glucava adds Dexcom glucose stats (time in range, min, max, avg, sparkline)
 to Strava activity descriptions. Strava's API needs a paid subscription, so
-the write path is a headless Chrome session driven with the user's own
-browser cookies, not the API. Single Go binary, PocketBase for DB/auth/UI
+everything on Strava is done by a separate service in this repo,
+`strava-gateway` (`cmd/strava-gateway`, `internal/gateway`, `internal/strava`),
+which drives a headless Chrome session with the user's own
+browser cookies. Glucava itself only calls it (`internal/gatewayclient`).
 backend, gomponents + Datastar for the server-rendered UI. AGPL-3.0,
 self-hosted, one account per instance.
 
@@ -57,13 +59,17 @@ worse than not having the list.
   line, an `Event.Message`, or an HTTP error body. `internal/notify/ntfy.go`
   strips the URL from `url.Error` for this reason — follow that pattern for
   any new outbound client.
-- **The remote sign-in browser (`internal/strava/remote.go`) is a live
-  browser on the server, driven by whoever holds a UI session.** Never log or
-  persist its frames, key events or typed text, and never store anything but
-  the Strava cookies it captures. Page loads are limited to Strava and its
-  SSO providers (`ssoSites`); widening that list is a security decision.
-  There is deliberately no stored-credential login: if you add one, that's a
-  product change, ask first.
+- **The remote sign-in browser (`internal/strava/remote.go`, served by
+  `internal/gateway/admin.go`) is a live browser on the server, driven by
+  whoever holds the gateway's admin password.** Never log or persist its
+  frames, key events or typed text, and never store anything but the Strava
+  cookies it captures. Page loads are limited to Strava and its SSO providers
+  (`ssoSites`); widening that list is a security decision. There is
+  deliberately no stored-credential login: if you add one, that's a product
+  change, ask first.
+- **Only the gateway holds the Strava session.** Glucava must not get its own
+  browser or cookies back. Gateway write endpoints need the write token and,
+  for descriptions, the text the change was based on.
 - **Activity ids are untrusted input** wherever they reach a URL, a SQL
   filter, or inline JS. Match `^\d+$` first (see `digits` in
   `internal/web/handlers.go`) and route inline JS string values through
@@ -84,7 +90,8 @@ worse than not having the list.
   Never validate in the web layer only. Secrets go in the vault
   (`internal/secrets/names.go`) and in `scriptableSecrets`, never in `Config`.
 - **No hardcoded operational values.** Timings, URLs, selectors and the like
-  belong in `cmd/glucava/tuning.go` (env, default = the old value, bad value
+  belong in `cmd/glucava/tuning.go` or, for Strava page selectors,
+  `cmd/strava-gateway/tools.go` (env, default = the old value, bad value
   stops the start) or in a setting. A new live glucose source is a
   `sourceBuilders` entry in `cmd/glucava/wire.go`.
 - **Single user only.** `bootstrap.EnforceSingleUser` rejects a second

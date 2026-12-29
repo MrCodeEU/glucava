@@ -1,4 +1,4 @@
-.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom strava-check strava-photo strava-hr strava-list strava-probe strava-cookies shot mailshot site reset-mock reset-real clean gateway-build gateway gateway-sync gateway-token gateway-cookies gateway-image gateway-up gateway-down
+.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom shot mailshot site reset-mock reset-real clean gateway-build gateway gateway-sync gateway-token gateway-cookies gateway-image gateway-up gateway-down gateway-check gateway-photo gateway-probe gateway-list gateway-cookies-status gateway-secret
 
 SHELL := /bin/bash
 BIN := glucava
@@ -12,7 +12,7 @@ DEMO_PW ?= demo-password-123
 -include .env
 export
 
-# Chrome for the Strava writer. Set CHROME_PATH in .env when it is not on PATH.
+# Chrome for the Strava gateway and the browser tests. Set CHROME_PATH in .env when it is not on PATH.
 CHROME_PATH ?= $(firstword $(shell command -v chromium chromium-browser google-chrome google-chrome-stable 2>/dev/null))
 export CHROME_PATH
 
@@ -22,6 +22,11 @@ GATEWAY_BIN := strava-gateway
 GATEWAY_DIR := gateway_data
 GATEWAY_ADDR ?= 127.0.0.1:8091
 DETAILS ?= 10
+# Glucava (make run/dev) reaches Strava through a local gateway (make gateway).
+# One GATEWAY_WRITE_TOKEN in .env is all the two need to share.
+GLUCAVA_GATEWAY_URL ?= http://$(GATEWAY_ADDR)
+GLUCAVA_GATEWAY_TOKEN ?= $(GATEWAY_WRITE_TOKEN)
+GLUCAVA_GATEWAY_PUBLIC_URL ?= http://$(GATEWAY_ADDR)/admin/
 
 # Without a system Chrome, fall back to the one Playwright downloaded.
 ifeq ($(strip $(CHROME_PATH)),)
@@ -49,7 +54,7 @@ run: build ## REAL Strava/Dexcom, built binary (closest to production), data in 
 
 ## ---- talk to the real data dir (.data) without the server ----------------
 
-cli: build ## any command: make cli ARGS="strava cookies status"
+cli: build ## any command: make cli ARGS="secrets status"
 	./$(BIN) $(ARGS) --dir $(REAL_DIR)
 
 token: build ## create a trigger token: make token NAME=phone
@@ -59,28 +64,6 @@ token: build ## create a trigger token: make token NAME=phone
 dexcom: build ## store Dexcom login: make dexcom DEXCOM_USER=me REGION=ous  (password is prompted)
 	@test -n "$(DEXCOM_USER)" -a -n "$(REGION)" || { echo "usage: make dexcom DEXCOM_USER=<name> REGION=us|ous|jp"; exit 1; }
 	@read -rs -p "Dexcom password: " pw; echo; printf '%s\n' "$$pw" | ./$(BIN) dexcom set "$(DEXCOM_USER)" --region $(REGION) --dir $(REAL_DIR)
-
-strava-cookies: build ## import cookies: make strava-cookies FILE=cookies.json
-	@test -n "$(FILE)" || { echo "usage: make strava-cookies FILE=cookies.json"; exit 1; }
-	./$(BIN) strava cookies import $(FILE) --dir $(REAL_DIR)
-	./$(BIN) strava cookies status --dir $(REAL_DIR)
-
-strava-check: build ## dry run against Strava: make strava-check [ID=12345]  (never saves)
-	./$(BIN) strava check $(ID) --dir $(REAL_DIR)
-
-strava-photo: build ## dry run of the chart photo upload, three methods, never saves: make strava-photo ID=12345
-	@test -n "$(ID)" || { echo "usage: make strava-photo ID=<activity id>"; exit 1; }
-	./$(BIN) strava check $(ID) --photo --screenshot $(or $(SHOT),/tmp/glucava-photo.png) --dir $(REAL_DIR)
-
-strava-hr: build ## read-only: where does Strava serve heart rate? make strava-hr ID=12345
-	@test -n "$(ID)" || { echo "usage: make strava-hr ID=<activity id>"; exit 1; }
-	./$(BIN) strava check $(ID) --hr --dir $(REAL_DIR)
-
-strava-probe: build ## read-only: what data does the web session serve? make strava-probe [ID=12345]
-	./$(BIN) strava probe $(ID) --dir $(REAL_DIR)
-
-strava-list: build ## raw recent-activities JSON: make strava-list
-	./$(BIN) strava list --raw --dir $(REAL_DIR)
 
 glucose-import: build ## import a CGM export: make glucose-import FILE=export.csv FORMAT=libre [SOURCE=libre]
 	@test -n "$(FILE)" -a -n "$(FORMAT)" || { echo "usage: make glucose-import FILE=<path> FORMAT=libre|nightscout [SOURCE=label]"; exit 1; }
@@ -114,14 +97,33 @@ gateway-cookies: gateway-build ## import cookies: make gateway-cookies FILE=cook
 	@test -n "$(FILE)" || { echo "usage: make gateway-cookies FILE=cookies.json"; exit 1; }
 	./$(GATEWAY_BIN) cookies $(FILE) --dir $(GATEWAY_DIR)
 
+gateway-check: gateway-build ## dry run, never saves: make gateway-check [ID=12345]
+	./$(GATEWAY_BIN) check $(ID) --dir $(GATEWAY_DIR)
+
+gateway-photo: gateway-build ## dry run of the photo upload, never saves: make gateway-photo ID=12345
+	@test -n "$(ID)" || { echo "usage: make gateway-photo ID=<activity id>"; exit 1; }
+	./$(GATEWAY_BIN) check $(ID) --photo --screenshot $(or $(SHOT),/tmp/glucava-photo.png) --dir $(GATEWAY_DIR)
+
+gateway-probe: gateway-build ## which data does the web session serve? make gateway-probe [ID=12345]
+	./$(GATEWAY_BIN) probe $(ID) --dir $(GATEWAY_DIR)
+
+gateway-list: gateway-build ## raw recent-activities JSON
+	./$(GATEWAY_BIN) list --raw --dir $(GATEWAY_DIR)
+
+gateway-cookies-status: gateway-build ## stored cookie names and expiry
+	./$(GATEWAY_BIN) status --dir $(GATEWAY_DIR)
+
+gateway-secret: ## print a random value for GATEWAY_WRITE_TOKEN
+	@openssl rand -base64 32
+
 gateway-image: ## build the container image strava-gateway:dev
 	docker build -f Dockerfile.gateway -t strava-gateway:dev .
 
 gateway-up: ## run the gateway with docker compose
-	docker compose --profile gateway up -d --build gateway
+	docker compose up -d --build gateway
 
 gateway-down: ## stop the compose gateway
-	docker compose --profile gateway stop gateway
+	docker compose stop gateway
 
 ## ---- frontend (Tailwind) -------------------------------------------------
 # Tailwind v4 standalone CLI, pinned and checksum-verified, kept in .bin/.

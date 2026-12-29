@@ -38,7 +38,7 @@ RUN apt-get update \
 
 FROM debian:stable-slim@sha256:eb593cf2c358cacef45ca0a424bbc7d30cfa3466265fc2662b9466a0ca6ba1c5
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium ca-certificates fonts-noto-color-emoji tini \
+ && apt-get install -y --no-install-recommends ca-certificates fonts-noto-color-emoji tini \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 glucava \
  && mkdir /data && chown glucava /data
@@ -51,12 +51,9 @@ LABEL org.opencontainers.image.title="glucava" \
       org.opencontainers.image.source="https://github.com/MrCodeEU/glucava" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}"
-ENV CHROME_PATH=/usr/bin/chromium GLUCAVA_NO_SANDBOX=1
 VOLUME /data
 EXPOSE 8090
 # The slim image has no curl, so the binary checks itself.
 HEALTHCHECK --interval=30s --timeout=6s --start-period=30s --retries=3 CMD ["glucava", "healthcheck"]
-# tini reaps the processes Chrome leaves behind; as PID 1 glucava would not, and
-# they pile up as zombies until the container hits its pids limit.
 ENTRYPOINT ["tini", "--", "glucava"]
 CMD ["serve", "--dir", "/data", "--http", "0.0.0.0:8090"]

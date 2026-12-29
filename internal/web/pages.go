@@ -54,25 +54,18 @@ func postThenGo(url, dest string) g.Node {
 	return g.Attr("data-on:click", fmt.Sprintf("@post('%s').then(() => window.location='%s')", jsQuote(url), jsQuote(dest)))
 }
 
-// SessionInfo summarises the stored Strava cookies and the last session test.
+// SessionInfo summarises the Strava gateway and the last session test.
 type SessionInfo struct {
-	Configured bool
-	HasSession bool // the session cookie is among the stored cookies
-	Cookies    []CookieInfo
+	Configured bool // a gateway is wired up
 	CheckedAt  time.Time
 	CheckOK    bool
 	CheckErr   string
+	SignInURL  string // the gateway's sign-in page; empty when not known
 
 	// CanFindActivity gates the "process a specific activity" card: whether
 	// looking an activity id up on Strava is wired up at all (it isn't in demo
 	// mode, or in any deployment that hasn't set web.Server.FindActivity).
 	CanFindActivity bool
-}
-
-// CookieInfo is a cookie name and expiry, never its value.
-type CookieInfo struct {
-	Name    string
-	Expires time.Time // zero for a session cookie
 }
 
 func (s SessionInfo) headline(tr *i18n.Translator) (value, sub string) {
@@ -84,7 +77,7 @@ func (s SessionInfo) headline(tr *i18n.Translator) (value, sub string) {
 	case !s.CheckedAt.IsZero():
 		return tr.T("strava.session.valid"), tr.T("strava.session.valid.sub", "when", tr.Date(s.CheckedAt, false)+" "+tr.Time(s.CheckedAt))
 	}
-	return tr.T("strava.session.stored"), tr.Tn("strava.session.stored.sub", len(s.Cookies))
+	return tr.T("strava.session.stored"), tr.T("strava.session.stored.sub")
 }
 
 // ---------------------------------------------------------------- dashboard
@@ -334,69 +327,28 @@ func eventListT(tr *i18n.Translator, evs []store.EventRow, loc *time.Location, n
 // StravaStatusCard is StravaStatusCardT in English, for callers without a request.
 func StravaStatusCard(s SessionInfo) g.Node { return StravaStatusCardT(i18n.English(), s) }
 
-// StravaStatusCardT is patched after imports and tests.
+// StravaStatusCardT is patched after tests.
 func StravaStatusCardT(tr *i18n.Translator, s SessionInfo) g.Node {
 	value, sub := s.headline(tr)
-	list := g.Node(P(Class("muted"), g.Text(tr.T("strava.cookies.none"))))
-	if len(s.Cookies) > 0 {
-		rows := make([]g.Node, 0, len(s.Cookies))
-		for _, c := range s.Cookies {
-			exp := tr.T("strava.cookies.browsersession")
-			if !c.Expires.IsZero() {
-				exp = tr.Date(c.Expires, true)
-			}
-			rows = append(rows, Tr(Td(Code(g.Text(c.Name))), Td(g.Text(exp))))
-		}
-		list = Div(append(comp("tablewrap"), Table(append(comp("table"),
-			THead(Tr(Th(g.Text(tr.T("strava.cookies.col.name"))), Th(g.Text(tr.T("strava.cookies.col.expires"))))), TBody(g.Group(rows)))...))...)
-	}
 	return Card(ID("strava-status"),
 		H2(g.Text(tr.T("strava.status.title"))),
 		P(Strong(g.Text(value+".")), g.Text(" "+sub+".")),
-		g.If(s.Configured && !s.HasSession, Notice("warning", g.Text(tr.T("strava.missing")))),
 		g.If(s.CheckErr != "", Notice("error", g.Text(s.CheckErr))),
-		list,
 		Div(append(comp("actions"), IndicatorBtn("", tr.T("strava.test"), "/actions/strava/test", "testing"))...),
 	)
 }
 
-// StravaPage is the cookie import page.
+// StravaPage shows the state of the Strava connection.
 func StravaPage(pd PageData, s SessionInfo) g.Node {
 	tr := pd.translator()
 	return Page(pd,
 		PageHead(tr.T("strava.title"), tr.T("strava.sub")),
 		StravaStatusCardT(tr, s),
-		Card(ID("remote-browser"),
-			H2(g.Text(tr.T("strava.remote.title"))),
-			P(g.Text(tr.T("strava.remote.intro"))),
-			Div(Class("hidden"), ID("remote-msgs"),
-				g.Attr("data-done", tr.T("strava.remote.done")),
-				g.Attr("data-failed", tr.T("strava.remote.failed")),
-				g.Attr("data-busy", tr.T("strava.remote.busy")),
-				g.Attr("data-error", tr.T("strava.remote.error")),
-				g.Attr("data-starting", tr.T("strava.remote.starting")),
-				g.Attr("data-hint", tr.T("strava.remote.hint")),
-				g.Attr("data-waiting", tr.T("strava.remote.waiting")),
-				g.Attr("data-closed", tr.T("strava.remote.closed"))),
-			Div(append(comp("actions"),
-				Btn("primary", tr.T("strava.remote.open"), ID("remote-open")),
-				Btn("", tr.T("strava.remote.close"), ID("remote-close"), g.Attr("style", "display:none")))...),
-			P(ID("remote-status"), Class("muted")),
-			Canvas(ID("remote-canvas"), Class("w-full rounded-md border"), g.Attr("style", "display:none;outline:none"), g.Attr("tabindex", "0"),
-				g.Attr("width", "1280"), g.Attr("height", "800")),
-		),
-		Card(g.Attr("data-signals", `{"cookies":""}`),
-			H2(g.Text(tr.T("strava.import.title"))),
-			P(g.Text(tr.T("strava.import.intro"))),
-			Ul(
-				Li(g.Text(tr.T("strava.import.format.json"))),
-				Li(g.Text(tr.T("strava.import.format.netscape"))),
-				Li(g.Text(tr.T("strava.import.format.header"))),
-			),
-			Field("cookies", tr.T("strava.import.label"), tr.T("strava.import.help"),
-				Textarea(ID("cookies"), g.Attr("data-bind", "cookies"), Placeholder(tr.T("strava.import.placeholder")), g.Attr("spellcheck", "false"), g.Attr("autocomplete", "off"))),
-			Btn("primary", tr.T("strava.import.button"), post("/actions/strava/cookies")),
-		),
+		g.If(s.SignInURL != "", Card(
+			H2(g.Text(tr.T("strava.signin.title"))),
+			P(g.Text(tr.T("strava.signin.intro"))),
+			P(A(Href(s.SignInURL), Target("_blank"), Rel("noopener"), g.Text(tr.T("strava.signin.link")))),
+		)),
 		g.If(s.CanFindActivity, Card(g.Attr("data-signals", `{"processActivityId":""}`),
 			H2(g.Text(tr.T("strava.process.title"))),
 			P(Class("muted"), g.Text(tr.T("strava.process.intro"))),

@@ -19,6 +19,8 @@ type Writer interface {
 	Description(ctx context.Context, id string) (string, error)
 	UpdateDescription(ctx context.Context, id string, merge func(string) string) error
 	UploadPhoto(ctx context.Context, id, name string, png []byte) error
+	Inspect(ctx context.Context, id string, includeHTML bool) (*strava.Report, error)
+	CheckSession(ctx context.Context) error
 }
 
 const (
@@ -59,7 +61,7 @@ func (a *api) description(r *http.Request) (int, any, error) {
 	if !ok {
 		return notFound()
 	}
-	text, err := a.writer.Description(r.Context(), id)
+	text, err := a.Writer.Description(r.Context(), id)
 	if err != nil {
 		return writeFault(r, err)
 	}
@@ -85,7 +87,7 @@ func (a *api) update(r *http.Request) (int, any, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), writeTimeout)
 	defer cancel()
 	conflict := false
-	err := a.writer.UpdateDescription(ctx, id, func(current string) string {
+	err := a.Writer.UpdateDescription(ctx, id, func(current string) string {
 		if !strava.SameText(current, *req.Expected) {
 			conflict = true
 			return current // unchanged, so nothing is saved
@@ -116,8 +118,60 @@ func (a *api) photo(r *http.Request) (int, any, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), writeTimeout)
 	defer cancel()
-	if err := a.writer.UploadPhoto(ctx, id, "chart.png", png); err != nil {
+	if err := a.Writer.UploadPhoto(ctx, id, "chart.png", png); err != nil {
 		return writeFault(r, err)
 	}
 	return http.StatusCreated, map[string]string{"status": "uploaded"}, nil
+}
+
+// Check is the result of a dry run on an activity's edit page.
+type Check struct {
+	LoggedIn   bool `json:"logged_in"`
+	NotFound   bool `json:"not_found"`
+	FieldFound bool `json:"description_field"`
+	SaveFound  bool `json:"save"`
+}
+
+// check tells whether the edit page still looks as expected. Nothing is saved.
+func (a *api) check(r *http.Request) (int, any, error) {
+	id, _, ok := activityID(r)
+	if !ok {
+		return notFound()
+	}
+	rep, err := a.Writer.Inspect(r.Context(), id, false)
+	if err != nil {
+		return writeFault(r, err)
+	}
+	return http.StatusOK, Check{LoggedIn: rep.LoggedIn, NotFound: rep.NotFound,
+		FieldFound: rep.DescriptionSelector != "", SaveFound: rep.SaveMethod != ""}, nil
+}
+
+func (a *api) session(r *http.Request) (int, any, error) {
+	if err := a.Writer.CheckSession(r.Context()); err != nil {
+		return writeFault(r, err)
+	}
+	return http.StatusOK, map[string]string{"status": "ok"}, nil
+}
+
+// sync picks up new activities now instead of at the next interval.
+func (a *api) sync(r *http.Request) (int, any, error) {
+	if err := a.Syncer.Refresh(r.Context()); err != nil {
+		return writeFault(r, err)
+	}
+	return http.StatusOK, map[string]string{"status": "ok"}, nil
+}
+
+// refresh reads an activity's page and streams now, unless that was done.
+func (a *api) refresh(r *http.Request) (int, any, error) {
+	rec, err := a.find(r)
+	if err != nil || rec == nil {
+		status, body, _ := notFound()
+		return status, body, err
+	}
+	if rec.Detail == nil {
+		if err := a.Syncer.Activity(r.Context(), rec.ID); err != nil {
+			return writeFault(r, err)
+		}
+	}
+	return http.StatusOK, map[string]string{"status": "ok"}, nil
 }

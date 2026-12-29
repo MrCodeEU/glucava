@@ -7,10 +7,17 @@ services:
       - "127.0.0.1:8090:8090"
     volumes:
       - data:/data
+    depends_on:
+      gateway:
+        condition: service_healthy
     environment:
+      GLUCAVA_GATEWAY_URL: http://gateway:8091
+      GLUCAVA_GATEWAY_TOKEN: "${GATEWAY_WRITE_TOKEN:?generate one with: openssl rand -base64 32}"
+      GLUCAVA_GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://127.0.0.1:8091}/admin/
+      TZ: ${TZ:-Europe/Vienna}
       GLUCAVA_ADMIN_EMAIL: you@example.com
       GLUCAVA_ADMIN_PASSWORD: change-me-to-a-long-password
-      GLUCAVA_SECRET_KEY: ${GLUCAVA_SECRET_KEY:?generate one with: openssl rand -base64 32}
+      GLUCAVA_SECRET_KEY: "${GLUCAVA_SECRET_KEY:?generate one with: openssl rand -base64 32}"
       GLUCAVA_TRUSTED_PROXIES: 172.16.0.0/12
       HOME: /tmp
     read_only: true
@@ -21,9 +28,8 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 1g
-  # Optional while in development: docker compose --profile gateway up -d
+  # Holds the Strava session and does everything on Strava. Sign in at /admin.
   gateway:
-    profiles: [gateway]
     build:
       context: .
       dockerfile: Dockerfile.gateway
@@ -33,9 +39,10 @@ services:
     volumes:
       - gateway:/data
     environment:
-      GATEWAY_ADMIN_PASSWORD: ${GATEWAY_ADMIN_PASSWORD:-}
+      GATEWAY_ADMIN_PASSWORD: "${GATEWAY_ADMIN_PASSWORD:?at least 12 characters}"
+      GATEWAY_WRITE_TOKEN: "${GATEWAY_WRITE_TOKEN:?generate one with: openssl rand -base64 32}"
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-} # your reverse proxy, as IPs or CIDRs
-      GLUCAVA_SECRET_KEY: ${GLUCAVA_SECRET_KEY:-} # empty: a key file is created in /data
+      GLUCAVA_SECRET_KEY: ${GATEWAY_SECRET_KEY:-} # empty: a key file is created in /data
       TZ: ${TZ:-Europe/Vienna}
       HOME: /tmp
     read_only: true

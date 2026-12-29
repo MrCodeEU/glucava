@@ -48,7 +48,7 @@ func (s *Syncer) Cycle(ctx context.Context) error {
 		if err := s.Pause(ctx); err != nil {
 			return err
 		}
-		d, err := s.Source.Detail(ctx, strconv.FormatInt(id, 10))
+		err := s.Activity(ctx, id)
 		if errors.Is(err, strava.ErrSessionExpired) || ctx.Err() != nil {
 			return err
 		}
@@ -57,13 +57,54 @@ func (s *Syncer) Cycle(ctx context.Context) error {
 			if err := s.Store.Fail(ctx, id); err != nil {
 				return err
 			}
-			continue
-		}
-		if err := s.Store.SaveDetail(ctx, id, DetailData{Detail: *d, Derived: derive(d.Streams)}, d.Streams); err != nil {
-			return err
 		}
 	}
 	return nil
+}
+
+// Activity reads one activity's page and streams and stores them.
+func (s *Syncer) Activity(ctx context.Context, id int64) error {
+	d, err := s.Source.Detail(ctx, strconv.FormatInt(id, 10))
+	if err != nil {
+		return err
+	}
+	return s.Store.SaveDetail(ctx, id, DetailData{Detail: *d, Derived: derive(d.Streams)}, d.Streams)
+}
+
+// Refresh picks up new activities. Before the first full run has finished it
+// reads only the newest page, so that a caller is not kept waiting.
+func (s *Syncer) Refresh(ctx context.Context) error {
+	_, backfilled, err := s.Store.Get(ctx, keyBackfilled)
+	if err != nil {
+		return err
+	}
+	if backfilled {
+		return s.log(ctx)
+	}
+	models, _, err := s.Source.LogPage(ctx, 1, pageSize)
+	if err != nil {
+		return err
+	}
+	_, err = s.upsert(ctx, models)
+	return err
+}
+
+// upsert stores log entries and returns how many are new.
+func (s *Syncer) upsert(ctx context.Context, models []json.RawMessage) (fresh int, err error) {
+	for _, m := range models {
+		a, ok := parseLog(m)
+		if !ok {
+			continue
+		}
+		isNew, err := s.Store.UpsertLog(ctx, a.id, a.Start, m)
+		if err != nil {
+			return fresh, err
+		}
+		if isNew {
+			fresh++
+		}
+	}
+	return fresh, nil
 }
 
 func (s *Syncer) log(ctx context.Context) error {
@@ -82,19 +123,9 @@ func (s *Syncer) log(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		fresh := 0
-		for _, m := range models {
-			a, ok := parseLog(m)
-			if !ok {
-				continue
-			}
-			isNew, err := s.Store.UpsertLog(ctx, a.id, a.Start, m)
-			if err != nil {
-				return err
-			}
-			if isNew {
-				fresh++
-			}
+		fresh, err := s.upsert(ctx, models)
+		if err != nil {
+			return err
 		}
 		seen += len(models)
 		if len(models) == 0 || (total > 0 && seen >= total) {

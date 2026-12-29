@@ -10,7 +10,7 @@ Free and self-hosted. After a Strava activity ends, Glucava adds your Dexcom glu
 ▁▂▃▃▄▅▄▃▃▂▂▃
 ```
 
-Strava's API is paywalled, so Glucava edits the description through a headless Chrome session with your own cookies. One Go binary (PocketBase + web UI); Chrome/Chromium must be installed.
+Strava's API is paywalled, so everything on Strava happens through a headless Chrome session with your own cookies. That part is its own service, [`strava-gateway`](docs/GATEWAY.md): it holds the session and serves your activities over a Strava-shaped API. Glucava (PocketBase + web UI) talks to it and needs no browser of its own.
 
 > **Not a medical device.** Glucava copies numbers from your CGM into a Strava description for your own reference. It does not measure, diagnose, alarm or advise, and it must never be used for treatment decisions or as a replacement for your CGM app's alarms. It can be wrong, late or silent (a source can be down, a timestamp off, Strava's page can change). Use at your own risk; see the warranty disclaimer in the [license](LICENSE).
 >
@@ -46,21 +46,22 @@ Notification emails (HTML with a plain-text fallback, inline charts drawn by glu
 make mock          # fake Strava + Dexcom data, http://127.0.0.1:8090 (make help lists all targets)
 ```
 
-Real use, with Docker:
+Real use, with Docker Compose (Glucava and the gateway):
 
 ```sh
-docker build -t glucava .
-docker run -d --name glucava -p 127.0.0.1:8090:8090 -v glucava:/data \
-  -e GLUCAVA_ADMIN_EMAIL=you@example.com \
-  -e GLUCAVA_ADMIN_PASSWORD='long-random-password' \
-  -e GLUCAVA_SECRET_KEY="$(openssl rand -base64 32)" glucava
+export GATEWAY_WRITE_TOKEN="$(openssl rand -base64 32)"   # shared by the two services; keep it
+export GATEWAY_ADMIN_PASSWORD='long-random-password'      # for the gateway's sign-in page
+export GLUCAVA_SECRET_KEY="$(openssl rand -base64 32)"
+docker compose up -d --build
 ```
 
-Put a TLS reverse proxy in front. Then:
+Set your own `GLUCAVA_ADMIN_EMAIL` and `GLUCAVA_ADMIN_PASSWORD` in `docker-compose.yml`, and put a TLS reverse proxy in front of both. Then:
 
-1. Sign in, open **Settings**, enter Dexcom Share credentials (or `glucava dexcom set <user> --region us|ous|jp`). Enable Share in the Dexcom app. "Test connection" checks the login.
-2. Open **Strava** and click **Open sign-in browser**. A browser running on the Glucava server appears on the page; sign in to Strava in it as usual (email and password, Google, Apple or Facebook, verification codes). Glucava never sees your password: when you reach your dashboard it keeps only the session cookies, encrypted, and closes the browser. Passkeys do not work in it; choose password or another option. Alternatively paste a strava.com cookie export (or `glucava strava cookies import file.json`).
-3. Run `glucava strava check` to verify the session and edit-page selectors without saving.
+1. Sign in to Glucava (port 8090), open **Settings**, enter Dexcom Share credentials (or `glucava dexcom set <user> --region us|ous|jp`). Enable Share in the Dexcom app. "Test connection" checks the login.
+2. Open the gateway's sign-in page (port 8091, `/admin/`, any user name, your `GATEWAY_ADMIN_PASSWORD`) and click **Open sign-in browser**. A browser running on the server appears; sign in to Strava in it as usual. Only the session cookies are kept, encrypted. Passkeys do not work in it.
+3. In Glucava, open **Strava** and press the test button.
+
+For development without Docker: put `GATEWAY_WRITE_TOKEN` and `GATEWAY_ADMIN_PASSWORD` in `.env`, then run `make gateway` and `make run` in two terminals.
 
 ## Usage
 
@@ -70,7 +71,7 @@ Put a TLS reverse proxy in front. Then:
   `curl -X POST -H "Authorization: Bearer gst_..." https://host/api/trigger`
   For Android/Tasker, the Tokens page generates a ready-to-import `.prf.xml` (download button and QR code, next to a freshly created token) instead of building one by hand: Strava notification → check now, deliberately unfiltered (Strava's own notification wording varies by type and locale, and an extra check is harmless). See [docs/triggers.md](docs/triggers.md) for Tasker, HTTP Shortcuts/MacroDroid, and Apple Shortcuts setup.
 - **Manual:** open an activity for a preview, then Process or Reprocess. Existing text is kept; only the 🩸 block is replaced. Detection does not rely on the emoji or wording alone (a coincidence or a copycat app could share those), or on guessing where the block ends from its shape — it carries two invisible Unicode code points at its start and two more at its end as a fingerprint, so glucava always finds exactly its own block, however many lines it has. An older block written before this existed (0.1.2 and earlier, no fingerprint) is still recognised by its text and shape and gets the fingerprint the next time it is reprocessed.
-- **By id:** the **Strava session** page has a "Process a specific activity" field for an activity the poller never saw at all (e.g. it predates glucava, or is older than the polling window). It pages through your Strava training log looking for that id, same as Reprocess otherwise.
+- **By id:** the **Strava session** page has a "Process a specific activity" field for an activity the poller never saw at all (e.g. it predates glucava, or is older than the polling window). It asks the gateway for that id, same as Reprocess otherwise.
 - **Delete:** the activity page has a "Delete" button, with a confirmation dialog, that removes glucava's own record only. It never touches Strava beyond a best-effort attempt to restore the original description first, if one was saved; that attempt failing (e.g. the activity is already gone from Strava) does not stop the local delete. Use this to clean up after an activity you deleted on Strava — glucava recognises that case (the edit page redirects elsewhere) and stops retrying it, but does not delete its own record for it automatically.
 - **Notifications:** ntfy, webhook (HMAC-signed) or email on failures and expired sessions. Email is set up under Settings → Email (SMTP host, credentials, recipient); `GLUCAVA_SMTP_*` (below) can seed it on first start. Emails are HTML cards with an icon, a plain-text fallback, an inline glucose chart in the activity summary and a time-in-range bar chart in the weekly one (drawn by glucava itself, embedded in the mail, nothing loaded from the internet), and link back to the right page of the web UI when a public URL is set. Two optional summaries, both off by default and email-only: a summary after each processed activity and a weekly summary (Monday, 08:00 in the server's time zone (set `TZ` in a container), for the week before).
 - **Chart photo (experimental, off by default):** with `chart_image` on, glucava also attaches the glucose chart to the activity as a photo, once per activity (a reprocess never adds a second one, and glucava cannot delete photos). It drives Strava's edit page like the description write, so it depends on the photo file input there: `glucava strava inspect <id>` reports whether the input is found, and it is a "no photo control" failure alert if not. Note that Strava may use a first photo as the activity's cover instead of the map. The look (theme, size, shaded ranges, dots, line thickness) is set under Settings, with a live preview that updates as you change the options; with the option on, each activity page also shows the exact image. The activity-span and target-range shading, the out-of-range dots, the heart rate curve and the elevation profile (`chart_elevation`, a faint terrain silhouette behind the glucose curve, fetched from Strava the same way heart rate is) are each a toggleable "panel" that can also be reordered (`chart_panel_order`): where activity and target-range shading overlap, whichever is listed later wins.
@@ -100,11 +101,9 @@ Put a TLS reverse proxy in front. Then:
 | `GLUCAVA_POLL_LOOKBACK` | how old an activity may be and still be picked up by polling (default `24h`) |
 | `GLUCAVA_RETRY_BACKOFF` | waits before each retry of a failed job, comma-separated (default `1m,3m,10m`) |
 | `GLUCAVA_NOTIFY_COOLDOWN`, `GLUCAVA_NOTIFY_MAX_AGE` | one notification per event and activity per cooldown (default `6h`); undeliverable events older than max age are dropped (default `24h`) |
-| `GLUCAVA_STRAVA_SELECTOR_DESCRIPTION`, `GLUCAVA_STRAVA_SELECTOR_SAVE` | JSON array of CSS selectors for Strava's edit page, tried **before** the built-in ones, so a Strava markup change is a config fix, not a release. Check with `glucava strava check` |
-| `GLUCAVA_USER_AGENT` | browser user agent for the Strava session (default built in) |
+| `GLUCAVA_GATEWAY_URL`, `GLUCAVA_GATEWAY_TOKEN` | address of the Strava gateway and a write token for it. Required |
+| `GLUCAVA_GATEWAY_PUBLIC_URL` | the gateway's `/admin/` page as your browser reaches it, linked from the Strava page |
 | `GLUCAVA_ADMIN_UI=1` | expose PocketBase admin UI and API (off by default) |
-| `GLUCAVA_NO_SANDBOX=1` | Chrome `--no-sandbox` (set in the Docker image) |
-| `CHROME_PATH` | Chrome binary |
 
 ## Email notifications (Gmail example)
 
@@ -170,7 +169,7 @@ glucava secrets status --dev=false --dir /data     # set/unset per secret, never
 
 - The keys are `unit`, `range_low`, `range_high`, `pre_minutes`, `post_minutes`, `poll_interval_minutes`, `retention_days`, `dexcom_region`, `dexcom_username`, `ntfy_url`, `webhook_url`, `email_to`, `smtp_host`, `smtp_port`, `smtp_username`, `smtp_tls`, `smtp_sender_address`, `smtp_sender_name`, `public_url`, `mail_alerts`, `mail_activity`, `mail_weekly`, `mail_health`, `push_alerts`, `push_summaries`, `gap_alert_hours`, `chart_image`, `chart_theme`, `chart_size`, `chart_band`, `chart_activity`, `chart_dots`, `chart_line`, `chart_hr`, `chart_panel_order`, `chart_pre_minutes`, `hr_read`, `post_buffer_minutes`, `description_template` (`glucava config list` is authoritative).
 - Settings you pass in one call are validated together, so related keys (`smtp_host` with `smtp_sender_address`) can come in any order. An invalid batch changes nothing and exits non-zero.
-- Secrets: `dexcom_password`, `ntfy_token`, `webhook_secret`, `smtp_password`. Strava cookies: `glucava strava cookies import`. Trigger tokens: `glucava token create <name>`.
+- Secrets: `dexcom_password`, `ntfy_token`, `webhook_secret`, `smtp_password`. The Strava session lives in the gateway. Trigger tokens: `glucava token create <name>`.
 - `GLUCAVA_RETENTION_DAYS`, when set, still overrides `retention_days` at every server start.
 - The commands work whether or not the server runs. Pass `--dev=false` for quiet output; results go to stdout, errors to stderr.
 
@@ -200,7 +199,7 @@ All state is in the data dir (`/data` in Docker): the SQLite database (settings,
 - **Back up** with the server stopped, or from a filesystem snapshot: copy the data dir. Keep the encryption key somewhere else (`GLUCAVA_SECRET_KEY` in your secret store, or `secret.key` copied separately). Data without the key cannot be decrypted, and the key without the data is useless, which is the point.
 - **Restore:** put the data dir back, provide the same key, start the same or a newer version. Migrations run on start.
 - **Upgrades** only move forward: migrations have no down steps. To go back to an older version, restore a backup taken before the upgrade.
-- **Lost key:** stored secrets are unrecoverable. Start with a new key, then enter them again (`glucava secrets set ...`, `glucava strava cookies import`). Settings and history are not affected.
+- **Lost key:** stored secrets are unrecoverable. Start with a new key, then enter them again (`glucava secrets set ...`). Settings and history are not affected.
 - **Rehearse it** once: restore a copy into a temp dir and run `glucava config list --dev=false --dir <copy>` and `glucava secrets status --dev=false --dir <copy>` with the key.
 
 ## Languages

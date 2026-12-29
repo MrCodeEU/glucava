@@ -75,7 +75,7 @@ var DefaultSelectors = Selectors{
 	},
 	// The edit page's uploader (checked 2026-09) is a dropzone with a hidden
 	// <input type=file multiple>; its class names carry a build hash, so match
-	// only the stable prefix. "glucava strava inspect" lists the file inputs.
+	// only the stable prefix. "strava-gateway check <id>" lists the file inputs.
 	Photo: []string{
 		`[class*="MediaUploader--dropzone"] input[type="file"]`,
 		`[class*="MediaUploader"] input[type="file"]`,

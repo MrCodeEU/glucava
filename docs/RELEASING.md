@@ -14,7 +14,7 @@ Releases are cut from `main` by pushing a version tag. The `Release` workflow th
    ```
 4. The workflow publishes:
    - the container image `ghcr.io/mrcodeeu/glucava` for `linux/amd64` and `linux/arm64`, tagged `X.Y.Z`, `X.Y` and `latest` (pre-releases like `v1.0.0-rc.1` get only their own tag), with provenance and SBOM attestations;
-   - `glucava-linux-amd64`, `glucava-linux-arm64` (they need Chrome/Chromium installed) and `SHA256SUMS` on the GitHub release, with the CHANGELOG section as notes.
+   - `glucava-linux-amd64`, `glucava-linux-arm64` and `strava-gateway-linux-*` (the gateway needs Chrome/Chromium installed) and `SHA256SUMS` on the GitHub release, with the CHANGELOG section as notes.
 
 ## Versions
 

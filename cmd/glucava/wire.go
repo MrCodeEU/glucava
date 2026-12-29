@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"math/rand/v2"
 	"os"
 	"sort"
 	"strings"
@@ -12,11 +12,11 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/MrCodeEU/glucava/internal/gatewayclient"
 	"github.com/MrCodeEU/glucava/internal/glucose"
 	"github.com/MrCodeEU/glucava/internal/secrets"
 	"github.com/MrCodeEU/glucava/internal/stats"
 	"github.com/MrCodeEU/glucava/internal/store"
-	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
 // openVault loads the encryption key and returns the vault.
@@ -32,30 +32,13 @@ func openVault(app core.App) (*secrets.Vault, error) {
 	return &secrets.Vault{App: app, Cipher: c}, nil
 }
 
-// newStravaWriter builds the browser writer. Cookies live in the vault, and the
-// browser's refreshed cookies are written back after each successful run.
-func newStravaWriter(vault *secrets.Vault, tun tuning) *strava.Writer {
-	return strava.NewWriter(strava.Config{
-		Selectors: tun.Selectors,
-		UserAgent: tun.UserAgent,
-		BaseURL:   os.Getenv("GLUCAVA_STRAVA_URL"), // empty means https://www.strava.com; set for tests
-		NoSandbox: os.Geteuid() == 0 || os.Getenv("GLUCAVA_NO_SANDBOX") == "1",
-		LoadCookies: func() ([]strava.Cookie, error) {
-			raw, ok, err := vault.Get(secrets.NameStravaCookies)
-			if err != nil || !ok {
-				return nil, err
-			}
-			return strava.DecodeCookies(raw)
-		},
-		SaveCookies: func(c []strava.Cookie) error {
-			enc, err := strava.EncodeCookies(c)
-			if err != nil {
-				return err
-			}
-			return vault.Set(secrets.NameStravaCookies, enc)
-		},
-		Pause: func() { time.Sleep(time.Duration(400+rand.IntN(800)) * time.Millisecond) },
-	})
+// gatewayFromEnv returns the client for the Strava gateway.
+func gatewayFromEnv() (*gatewayclient.Client, error) {
+	base, token := os.Getenv("GLUCAVA_GATEWAY_URL"), os.Getenv("GLUCAVA_GATEWAY_TOKEN")
+	if base == "" || token == "" {
+		return nil, errors.New("set GLUCAVA_GATEWAY_URL and GLUCAVA_GATEWAY_TOKEN: Strava is reached through strava-gateway (see docs/GATEWAY.md)")
+	}
+	return gatewayclient.New(base, token)
 }
 
 // defaultSource is the glucose source used when GLUCAVA_SOURCE is unset.

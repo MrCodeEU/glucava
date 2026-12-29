@@ -26,6 +26,7 @@ import (
 const (
 	cookiesKey  = "strava_cookies"
 	minPassword = 12
+	minToken    = 32
 )
 
 type app struct {
@@ -62,8 +63,14 @@ func (a *app) saveCookies(ctx context.Context, c []strava.Cookie) error {
 
 // writer is the one browser everything goes through: sync, writes and sign-in
 // take turns on it, so Strava sees a single session.
-func (a *app) writer() *strava.Writer {
+func (a *app) writer() (*strava.Writer, error) {
+	sel, err := selectors(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	return strava.NewWriter(strava.Config{
+		Selectors: sel,
+		UserAgent: os.Getenv("GATEWAY_USER_AGENT"), // empty means the built-in one
 		BaseURL:   os.Getenv("GATEWAY_STRAVA_URL"), // empty means https://www.strava.com; set for tests
 		NoSandbox: os.Geteuid() == 0 || os.Getenv("GATEWAY_NO_SANDBOX") == "1",
 		LoadCookies: func() ([]strava.Cookie, error) {
@@ -79,7 +86,7 @@ func (a *app) writer() *strava.Writer {
 		},
 		SaveCookies: func(c []strava.Cookie) error { return a.saveCookies(context.Background(), c) },
 		Pause:       func() { time.Sleep(time.Duration(400+rand.IntN(800)) * time.Millisecond) },
-	})
+	}), nil
 }
 
 func (a *app) syncer(w *strava.Writer, details int) *gateway.Syncer {
@@ -108,9 +115,17 @@ func command() *cobra.Command {
 				return errors.New("--interval must be at least 1m")
 			}
 			ctx := cmd.Context()
-			w := a.writer()
+			w, err := a.writer()
+			if err != nil {
+				return err
+			}
+			syncer := a.syncer(w, details)
+			writeToken := os.Getenv("GATEWAY_WRITE_TOKEN")
+			if writeToken != "" && len(writeToken) < minToken {
+				return fmt.Errorf("GATEWAY_WRITE_TOKEN needs at least %d characters", minToken)
+			}
 			mux := http.NewServeMux()
-			mux.Handle("/", gateway.Handler(a.store, w))
+			mux.Handle("/", gateway.Handler(a.store, gateway.Options{Writer: w, Syncer: syncer, WriteToken: writeToken}))
 			kick := make(chan struct{}, 1)
 			if pw := os.Getenv("GATEWAY_ADMIN_PASSWORD"); pw == "" {
 				slog.Warn("GATEWAY_ADMIN_PASSWORD is not set: the sign-in page at /admin is off")
@@ -133,7 +148,7 @@ func command() *cobra.Command {
 				}))
 			}
 			srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-			go a.syncer(w, details).Run(ctx, every, kick)
+			go syncer.Run(ctx, every, kick)
 			go func() {
 				<-ctx.Done()
 				stop, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -152,7 +167,13 @@ func command() *cobra.Command {
 
 	var once int
 	sync := &cobra.Command{Use: "sync", Short: "Run one sync now", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return a.syncer(a.writer(), once).Cycle(cmd.Context()) }}
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			w, err := a.writer()
+			if err != nil {
+				return err
+			}
+			return a.syncer(w, once).Cycle(cmd.Context())
+		}}
 	sync.Flags().IntVar(&once, "details", 10, "activity pages to read")
 
 	cookies := &cobra.Command{Use: "cookies [file]", Short: "Store Strava session cookies from a file or stdin",
@@ -217,7 +238,7 @@ func command() *cobra.Command {
 		}}
 	health.Flags().StringVar(&healthURL, "url", "http://127.0.0.1:8091/health", "health address")
 
-	root.AddCommand(serve, sync, cookies, token, health)
+	root.AddCommand(serve, sync, cookies, token, health, a.checkCommand(), a.listCommand(), a.probeCommand(), a.statusCommand())
 	return root
 }
 

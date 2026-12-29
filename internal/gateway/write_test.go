@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
 type fakeWriter struct {
@@ -28,6 +30,12 @@ func (f *fakeWriter) UploadPhoto(context.Context, string, string, []byte) error 
 	f.photos++
 	return nil
 }
+
+func (f *fakeWriter) Inspect(context.Context, string, bool) (*strava.Report, error) {
+	return &strava.Report{LoggedIn: true, DescriptionSelector: "textarea", SaveMethod: "form"}, nil
+}
+
+func (f *fakeWriter) CheckSession(context.Context) error { return nil }
 
 func request(t *testing.T, method, url, body string, header http.Header) int {
 	t.Helper()
@@ -53,7 +61,7 @@ func TestWrites(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	w := &fakeWriter{text: "mine"}
-	srv := httptest.NewServer(Handler(store, w))
+	srv := httptest.NewServer(Handler(store, Options{Writer: w}))
 	t.Cleanup(srv.Close)
 	read, err := store.NewToken(ctx, false)
 	if err != nil {

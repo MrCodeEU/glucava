@@ -16,15 +16,3 @@ type Activity struct {
 	Distance      float64
 	ElevationGain float64
 }
-
-// HRPoint is one heart rate reading.
-type HRPoint struct {
-	Time time.Time
-	BPM  float64
-}
-
-// ElevPoint is one altitude reading, in meters.
-type ElevPoint struct {
-	Time   time.Time
-	Meters float64
-}

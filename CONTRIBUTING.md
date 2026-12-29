@@ -27,7 +27,7 @@ Tests that launch Chrome need `CHROME_PATH`; without it they are skipped.
 - Keep a PR to one topic. Explain why, not only what.
 - Add or update tests for behaviour changes. A bug fix should come with a test that failed before.
 - Update the docs that describe the behaviour (README, `.env.example`, `docs/`), including the setting names if you add a setting. Every setting must be changeable from the web UI **and** scriptable (`glucava config`) or seedable from the environment.
-- Do not hardcode values that a user might want to change (URLs, intervals, selectors, limits). Put them in settings or in `cmd/glucava/tuning.go`.
+- Do not hardcode values that a user might want to change (URLs, intervals, selectors, limits). Put them in settings, in `cmd/glucava/tuning.go` or in the gateway's environment.
 - Commit messages follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
 
 ## Rules that protect users' data

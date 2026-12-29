@@ -340,24 +340,6 @@ func TestInspectLoggedOut(t *testing.T) {
 	}
 }
 
-func TestListRecent(t *testing.T) {
-	w := newWriter(t, &mock{}, goodCookies, nil)
-	got, err := w.ListRecent(context.Background(), 5)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].StravaID != "42" || got[0].Duration != 20*time.Minute {
-		t.Errorf("got %+v", got)
-	}
-}
-
-func TestListRecentSessionExpired(t *testing.T) {
-	w := newWriter(t, &mock{}, []Cookie{{Name: "_strava4_session", Value: "stale"}}, nil)
-	if _, err := w.ListRecent(context.Background(), 5); !errors.Is(err, ErrSessionExpired) {
-		t.Errorf("err = %v, want ErrSessionExpired", err)
-	}
-}
-
 func TestBrowserProfileIsRemoved(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
@@ -481,41 +463,6 @@ func TestShapeOfDescribesWithoutValues(t *testing.T) {
 	}
 	if s := shapeOf("<html> \n  hi"); s != "text: <html> hi" {
 		t.Errorf("text shape = %q", s)
-	}
-}
-
-func TestParseHeartRateDropsBadReadingsAndThins(t *testing.T) {
-	start := time.Date(2026, 9, 13, 10, 0, 0, 0, time.UTC)
-	pts, err := ParseHeartRate([]byte(`{"heartrate":[120,0,140,300],"time":[0,10,20,30]}`), start)
-	if err != nil || len(pts) != 2 || pts[1].BPM != 140 || !pts[1].Time.Equal(start.Add(20*time.Second)) {
-		t.Fatalf("pts = %+v, err = %v", pts, err)
-	}
-	var hr, tm []string
-	for i := 0; i < 9394; i++ {
-		hr = append(hr, "140")
-		tm = append(tm, fmt.Sprint(i))
-	}
-	big, err := ParseHeartRate([]byte(`{"heartrate":[`+strings.Join(hr, ",")+`],"time":[`+strings.Join(tm, ",")+`]}`), start)
-	if err != nil || len(big) > maxHRPoints || len(big) < maxHRPoints/2 {
-		t.Errorf("thinned to %d points, err %v", len(big), err)
-	}
-	if none, err := ParseHeartRate([]byte(`{}`), start); err != nil || len(none) != 0 {
-		t.Errorf("empty stream: %v %v", none, err)
-	}
-	if _, err := ParseHeartRate([]byte(`<html>`), start); err == nil {
-		t.Error("non-JSON must be an error")
-	}
-}
-
-func TestHeartRateFromBrowser(t *testing.T) {
-	w := newWriter(t, &mock{}, goodCookies, nil)
-	start := time.Date(2026, 9, 13, 10, 0, 0, 0, time.UTC)
-	pts, err := w.HeartRate(context.Background(), "42", start)
-	if err != nil || len(pts) != 4 || pts[3].BPM != 150 {
-		t.Fatalf("pts = %+v, err = %v", pts, err)
-	}
-	if _, err := newWriter(t, &mock{}, []Cookie{{Name: "_strava4_session", Value: "stale"}}, nil).HeartRate(context.Background(), "42", start); !errors.Is(err, ErrSessionExpired) {
-		t.Errorf("expired session: %v", err)
 	}
 }
 
