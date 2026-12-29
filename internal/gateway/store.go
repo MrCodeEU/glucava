@@ -93,6 +93,12 @@ func (s *Store) UpsertLog(ctx context.Context, id int64, start time.Time, log js
 	return n == 0, err
 }
 
+// SetDescription updates the stored copy after a write, so reads show it at once.
+func (s *Store) SetDescription(ctx context.Context, id int64, text string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE activities SET log = json_set(log, '$.description', ?) WHERE id = ?`, text, id)
+	return err
+}
+
 // maxFailures is how often reading an activity's detail is tried.
 const maxFailures = 3
 

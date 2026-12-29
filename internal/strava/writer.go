@@ -213,6 +213,21 @@ func (w *Writer) UpdateDescription(ctx context.Context, stravaID string, merge f
 	})
 }
 
+// Description returns the activity's current description, read from the edit
+// page the same way a write reads it. Nothing is saved.
+func (w *Writer) Description(ctx context.Context, stravaID string) (string, error) {
+	var got string
+	err := w.UpdateDescription(ctx, stravaID, func(existing string) string {
+		got = existing
+		return existing
+	})
+	return got, err
+}
+
+// SameText reports whether two descriptions differ only in ways Strava
+// introduces itself, such as line endings.
+func SameText(a, b string) bool { return normalize(a) == normalize(b) }
+
 // replaceText makes the description field hold exactly want, then checks that
 // it does. Strava's edit page has been seen saving the new text with the old
 // text still behind it (every reprocess stacked one more block), so the field

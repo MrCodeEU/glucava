@@ -1,22 +1,30 @@
 # Strava gateway
 
 `strava-gateway` copies your Strava data through a signed-in browser into SQLite
-and serves it over a read-only API shaped like Strava's v3. It is under
-development: Glucava does not use it yet, and there is no container image.
+and serves it over an API shaped like Strava's v3. It is under
+development: Glucava does not use it yet, and no image is published.
 
 ## Run
 
+Set `GATEWAY_ADMIN_PASSWORD` (12 characters or more) in `.env`, then:
+
 ```sh
-go build -o strava-gateway ./cmd/strava-gateway
-./strava-gateway cookies cookies.json   # export of your strava.com cookies; delete the file afterwards
-./strava-gateway token                  # prints the API token once
-CHROME_PATH=/usr/bin/chromium ./strava-gateway serve
+make gateway                  # http://127.0.0.1:8091/admin to sign in to Strava
+make gateway-token            # read token, printed once
+make gateway-token WRITE=1    # token that may also change activities
+make gateway-sync DETAILS=50  # one sync now
 ```
+
+Instead of signing in at `/admin` you can import cookies with
+`make gateway-cookies FILE=cookies.json` (delete the file afterwards).
+
+In a container: `make gateway-up`. Create tokens inside it with
+`docker compose exec gateway strava-gateway token --dir /data`.
 
 Data lives in `--dir` (default `gateway_data`). Cookies are encrypted with
 `secret.key` in that directory, or `GLUCAVA_SECRET_KEY`. The server listens on
 `127.0.0.1:8091` and speaks plain HTTP, so put TLS in front of it before
-exposing it.
+exposing it. The password and tokens would otherwise travel in the clear.
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8091/api/v3/athlete/activities
@@ -38,6 +46,9 @@ page is read once, so later kudos and comments are not picked up.
 | `GET /api/v3/activities/{id}` | |
 | `GET /api/v3/activities/{id}/streams` | `keys`, `key_by_type` |
 | `GET /api/v3/athletes/{id}/stats` | Computed from synced activities |
+| `GET /api/v3/activities/{id}/description` | Write token. Read live from Strava. Not in Strava's API |
+| `PUT /api/v3/activities/{id}` | Write token. JSON `description` and `expected_description`; answers 409 if the text changed |
+| `POST /api/v3/activities/{id}/photos` | Write token. PNG as the body. Not in Strava's API |
 | `GET /health` | No token needed |
 
 Values such as speeds, heart rate averages and the map are computed from the

@@ -21,5 +21,30 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 1g
+  # Optional while in development: docker compose --profile gateway up -d
+  gateway:
+    profiles: [gateway]
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8091:8091"
+    volumes:
+      - gateway:/data
+    environment:
+      GATEWAY_ADMIN_PASSWORD: ${GATEWAY_ADMIN_PASSWORD:-}
+      GLUCAVA_SECRET_KEY: ${GLUCAVA_SECRET_KEY:-} # empty: a key file is created in /data
+      TZ: ${TZ:-Europe/Vienna}
+      HOME: /tmp
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
 volumes:
   data:
+  gateway:

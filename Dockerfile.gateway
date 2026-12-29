@@ -1,0 +1,31 @@
+# --platform=$BUILDPLATFORM pins this stage to the build host's native arch
+# (amd64, on GitHub's runners) regardless of which platform buildx is
+# assembling: Go cross-compiles natively via GOOS/GOARCH, so the arm64
+# binary is built without QEMU emulating the whole compile, which used to
+# make the multi-platform image build take ~15 minutes.
+FROM --platform=$BUILDPLATFORM golang:1.27@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w " -o /strava-gateway ./cmd/strava-gateway
+
+FROM debian:stable-slim@sha256:eb593cf2c358cacef45ca0a424bbc7d30cfa3466265fc2662b9466a0ca6ba1c5
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium ca-certificates fonts-noto-color-emoji tini tzdata \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 gateway \
+ && mkdir /data && chown gateway /data
+COPY --from=build /strava-gateway /usr/local/bin/strava-gateway
+USER gateway
+LABEL org.opencontainers.image.title="strava-gateway" \
+      org.opencontainers.image.source="https://github.com/MrCodeEU/glucava" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
+ENV CHROME_PATH=/usr/bin/chromium GATEWAY_NO_SANDBOX=1
+VOLUME /data
+EXPOSE 8091
+HEALTHCHECK --interval=30s --timeout=6s --start-period=30s --retries=3 CMD ["strava-gateway", "healthcheck"]
+ENTRYPOINT ["tini", "--", "strava-gateway"]
+CMD ["serve", "--dir", "/data", "--http", "0.0.0.0:8091"]

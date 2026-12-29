@@ -80,9 +80,9 @@ func TestSyncAndAPI(t *testing.T) {
 		t.Fatalf("second cycle: pages %d, details %v", src.pages, src.details)
 	}
 
-	srv := httptest.NewServer(Handler(store))
+	srv := httptest.NewServer(Handler(store, nil))
 	t.Cleanup(srv.Close)
-	token, err := store.NewToken(ctx)
+	token, err := store.NewToken(ctx, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,31 +16,41 @@ import (
 	"time"
 )
 
-const keyToken = "token_sha256"
+// The write token may also read; the read token can never change anything.
+const (
+	keyToken      = "token_sha256"
+	keyWriteToken = "write_token_sha256"
+)
 
 func hashToken(t string) string {
 	sum := sha256.Sum256([]byte(t))
 	return hex.EncodeToString(sum[:])
 }
 
-// NewToken replaces the API token and returns the new one. Only its hash is kept.
-func (s *Store) NewToken(ctx context.Context) (string, error) {
+// NewToken replaces the read or the write token and returns the new one. Only
+// its hash is kept.
+func (s *Store) NewToken(ctx context.Context, write bool) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
 	t := base64.RawURLEncoding.EncodeToString(b)
-	return t, s.Set(ctx, keyToken, hashToken(t))
+	key := keyToken
+	if write {
+		key = keyWriteToken
+	}
+	return t, s.Set(ctx, key, hashToken(t))
 }
 
 type api struct {
-	store *Store
-	now   func() time.Time
+	store  *Store
+	writer Writer // nil: the write endpoints are not served
+	now    func() time.Time
 }
 
-// Handler serves the read-only API.
-func Handler(store *Store) http.Handler {
-	a := &api{store: store, now: time.Now}
+// Handler serves the API. A nil writer leaves it read-only.
+func Handler(store *Store, writer Writer) http.Handler {
+	a := &api{store: store, writer: writer, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -52,7 +62,12 @@ func Handler(store *Store) http.Handler {
 		"/api/v3/activities/{id}/streams": a.streams,
 		"/api/v3/athletes/{id}/stats":     a.stats,
 	} {
-		mux.HandleFunc("GET "+path, a.serve(h))
+		mux.HandleFunc("GET "+path, a.serve(false, h))
+	}
+	if writer != nil {
+		mux.HandleFunc("GET /api/v3/activities/{id}/description", a.serve(true, a.description))
+		mux.HandleFunc("PUT /api/v3/activities/{id}", a.serve(true, a.update))
+		mux.HandleFunc("POST /api/v3/activities/{id}/photos", a.serve(true, a.photo))
 	}
 	return mux
 }
@@ -68,17 +83,37 @@ func fault(message string) map[string]any {
 	return map[string]any{"message": message, "errors": []any{}}
 }
 
-func (a *api) serve(h func(*http.Request) (int, any, error)) http.HandlerFunc {
+// allowed reports whether token may make this request.
+func (a *api) allowed(ctx context.Context, token string, write bool) (bool, error) {
+	keys := []string{keyWriteToken}
+	if !write {
+		keys = append(keys, keyToken)
+	}
+	ok := false
+	for _, k := range keys {
+		want, set, err := a.store.Get(ctx, k)
+		if err != nil {
+			return false, err
+		}
+		if set && subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(want)) == 1 {
+			ok = true
+		}
+	}
+	return ok, nil
+}
+
+func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		want, ok, err := a.store.Get(r.Context(), keyToken)
-		if err == nil && (!ok || subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(want)) != 1) {
+		ok, err := a.allowed(r.Context(), token, write)
+		if err == nil && !ok {
 			reply(w, http.StatusUnauthorized, fault("Authorization Error"))
 			return
 		}
 		var status int
 		var body any
 		if err == nil {
+			r.Body = http.MaxBytesReader(w, r.Body, maxPhoto)
 			status, body, err = h(r)
 		}
 		if err != nil {

@@ -1,4 +1,4 @@
-.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom strava-check strava-photo strava-hr strava-list strava-probe strava-cookies shot mailshot site reset-mock reset-real clean
+.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom strava-check strava-photo strava-hr strava-list strava-probe strava-cookies shot mailshot site reset-mock reset-real clean gateway-build gateway gateway-sync gateway-token gateway-cookies gateway-image gateway-up gateway-down
 
 SHELL := /bin/bash
 BIN := glucava
@@ -18,9 +18,18 @@ export CHROME_PATH
 
 MOCK_DIR := .demo_data
 REAL_DIR := .data
+GATEWAY_BIN := strava-gateway
+GATEWAY_DIR := gateway_data
+GATEWAY_ADDR ?= 127.0.0.1:8091
+DETAILS ?= 10
+
+# Without a system Chrome, fall back to the one Playwright downloaded.
+ifeq ($(strip $(CHROME_PATH)),)
+CHROME_PATH := $(lastword $(sort $(wildcard $(HOME)/.cache/ms-playwright/chromium-*/chrome-linux*/chrome)))
+endif
 
 help: ## list the targets
-	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
+	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-14s %s\n", $$1, $$2}'
 
 ## ---- run it -------------------------------------------------------------
 
@@ -86,6 +95,33 @@ mailshot: ## render sample notification emails to docs/img (needs CHROME_PATH)
 site: ## preview the project site on http://127.0.0.1:8000 (docs/site + docs/img)
 	rm -rf .site && mkdir .site && cp -r docs/site/. .site/ && cp -r docs/img .site/img
 	@echo "http://127.0.0.1:8000"; cd .site && python3 -m http.server 8000 --bind 127.0.0.1
+
+## ---- Strava gateway -------------------------------------------------------
+
+gateway-build: ## compile ./strava-gateway
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o $(GATEWAY_BIN) ./cmd/strava-gateway
+
+gateway: gateway-build ## run the gateway; sign-in page at /admin needs GATEWAY_ADMIN_PASSWORD in .env
+	./$(GATEWAY_BIN) serve --dir $(GATEWAY_DIR) --http $(GATEWAY_ADDR) --details $(DETAILS)
+
+gateway-sync: gateway-build ## one sync now: make gateway-sync [DETAILS=10]
+	./$(GATEWAY_BIN) sync --dir $(GATEWAY_DIR) --details $(DETAILS)
+
+gateway-token: gateway-build ## new API token: make gateway-token [WRITE=1]
+	./$(GATEWAY_BIN) token $(if $(filter 1,$(WRITE)),--write) --dir $(GATEWAY_DIR)
+
+gateway-cookies: gateway-build ## import cookies: make gateway-cookies FILE=cookies.json
+	@test -n "$(FILE)" || { echo "usage: make gateway-cookies FILE=cookies.json"; exit 1; }
+	./$(GATEWAY_BIN) cookies $(FILE) --dir $(GATEWAY_DIR)
+
+gateway-image: ## build the container image strava-gateway:dev
+	docker build -f Dockerfile.gateway -t strava-gateway:dev .
+
+gateway-up: ## run the gateway with docker compose
+	docker compose --profile gateway up -d --build gateway
+
+gateway-down: ## stop the compose gateway
+	docker compose --profile gateway stop gateway
 
 ## ---- frontend (Tailwind) -------------------------------------------------
 # Tailwind v4 standalone CLI, pinned and checksum-verified, kept in .bin/.
@@ -155,4 +191,4 @@ reset-real: ## delete the REAL data dir (needs CONFIRM=1)
 	rm -rf $(REAL_DIR)
 
 clean: ## remove build output, mock data and screenshots (keeps .data)
-	rm -rf $(BIN) $(MOCK_DIR) shots .bin
+	rm -rf $(BIN) $(GATEWAY_BIN) $(MOCK_DIR) shots .bin

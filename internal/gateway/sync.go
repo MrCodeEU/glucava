@@ -107,8 +107,8 @@ func (s *Syncer) log(ctx context.Context) error {
 	return s.Store.Set(ctx, keyBackfilled, time.Now().UTC().Format(time.RFC3339))
 }
 
-// Run cycles until ctx ends.
-func (s *Syncer) Run(ctx context.Context, every time.Duration) {
+// Run cycles until ctx ends; a value on kick starts the next cycle at once.
+func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struct{}) {
 	for {
 		if err := s.Cycle(ctx); errors.Is(err, strava.ErrSessionExpired) {
 			slog.Error("sync: the Strava session expired; import new cookies")
@@ -118,6 +118,7 @@ func (s *Syncer) Run(ctx context.Context, every time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-kick:
 		case <-time.After(every):
 		}
 	}
