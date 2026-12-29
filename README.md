@@ -16,6 +16,12 @@ Strava's API is paywalled, so everything on Strava happens through a headless Ch
 >
 > Glucava is an independent project. It is not affiliated with or endorsed by Strava, Dexcom, Abbott, Glooko or Nightscout; those names belong to their owners. Automating Strava's web UI may breach Strava's terms of service (see [SECURITY.md](SECURITY.md)); the session is your own and the volume is low, but the risk is yours.
 
+## Home Assistant
+
+[ha-strava-gateway](https://github.com/MrCodeEU/ha-strava-gateway) shows your Strava activities and totals as Home Assistant sensors. It reads from the gateway and works without Glucava or any glucose data. Needs Home Assistant 2026.11 or newer.
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=MrCodeEU&repository=ha-strava-gateway&category=integration)
+
 ## Screenshots
 
 All from demo mode (`make mock`), so the data is made up. The UI follows your light or dark preference.

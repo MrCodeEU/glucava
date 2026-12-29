@@ -47,6 +47,12 @@ sign-in is refused for up to 15 minutes. The total limit skips addresses that
 signed in within the last 24 hours. A restart clears both. Changing that variable signs everyone out. Behind a reverse
 proxy, set `GATEWAY_TRUSTED_PROXIES` to its address, or all clients count as one.
 
+## Home Assistant
+
+[ha-strava-gateway](https://github.com/MrCodeEU/ha-strava-gateway) turns the
+read API into sensors. Give it its own read token. If a login page such as
+Authelia sits in front of the gateway, let `/api/v3/*` pass without it.
+
 ## Command line
 
 ```sh
