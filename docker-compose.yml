@@ -34,6 +34,7 @@ services:
       - gateway:/data
     environment:
       GATEWAY_ADMIN_PASSWORD: ${GATEWAY_ADMIN_PASSWORD:-}
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-} # your reverse proxy, as IPs or CIDRs
       GLUCAVA_SECRET_KEY: ${GLUCAVA_SECRET_KEY:-} # empty: a key file is created in /data
       TZ: ${TZ:-Europe/Vienna}
       HOME: /tmp

@@ -17,6 +17,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/MrCodeEU/glucava/internal/clientip"
 	"github.com/MrCodeEU/glucava/internal/gateway"
 	"github.com/MrCodeEU/glucava/internal/secrets"
 	"github.com/MrCodeEU/glucava/internal/strava"
@@ -116,7 +117,11 @@ func command() *cobra.Command {
 			} else if len(pw) < minPassword {
 				return fmt.Errorf("GATEWAY_ADMIN_PASSWORD needs at least %d characters", minPassword)
 			} else {
-				mux.Handle("/admin/", gateway.Admin(pw, w.StartRemote, func(ctx context.Context, c []strava.Cookie) error {
+				proxies, err := clientip.Parse(os.Getenv("GATEWAY_TRUSTED_PROXIES"))
+				if err != nil {
+					return fmt.Errorf("GATEWAY_TRUSTED_PROXIES: %w", err)
+				}
+				mux.Handle("/admin/", gateway.Admin(pw, proxies, w.StartRemote, func(ctx context.Context, c []strava.Cookie) error {
 					if err := a.saveCookies(ctx, c); err != nil {
 						return err
 					}

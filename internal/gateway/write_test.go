@@ -91,7 +91,7 @@ func TestWrites(t *testing.T) {
 }
 
 func TestAdminAuthAndOrigin(t *testing.T) {
-	srv := httptest.NewServer(Admin("a-long-password", nil, nil))
+	srv := httptest.NewServer(Admin("a-long-password", nil, nil, nil))
 	t.Cleanup(srv.Close)
 	auth := func(pw string, extra ...string) http.Header {
 		r := &http.Request{Header: http.Header{}}
@@ -135,6 +135,9 @@ func TestAdminStopsGuessing(t *testing.T) {
 	}
 	if _, blocked := a.check("d", "a-long-password"); !blocked {
 		t.Error("the total limit did not apply")
+	}
+	if ok, _ := a.check("b", "a-long-password"); !ok {
+		t.Error("an address that signed in before must not be locked out by others")
 	}
 	a.since = time.Now().Add(-failureWindow - time.Second)
 	if ok, _ := a.check("a", "a-long-password"); !ok {

@@ -9,11 +9,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/MrCodeEU/glucava/internal/clientip"
 	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
@@ -21,11 +21,14 @@ import (
 const remoteTTL = 8 * time.Minute
 
 // Wrong passwords allowed per failureWindow, from one address and in total.
-// The total is what holds against guesses spread over many addresses.
+// The total is what holds against guesses spread over many addresses; it does
+// not apply to an address that signed in within knownFor, so that strangers
+// cannot lock the owner out.
 const (
 	clientFailures = 5
 	totalFailures  = 30
 	failureWindow  = 15 * time.Minute
+	knownFor       = 24 * time.Hour
 )
 
 //go:embed static/signin.js
@@ -51,6 +54,8 @@ type admin struct {
 	limit   sync.Mutex // guards failed and since, and makes check-then-count atomic
 	failed  map[string]int
 	since   time.Time
+	known   map[string]time.Time // last successful sign-in per address
+	proxies *clientip.Resolver
 	mu      sync.Mutex
 	session *strava.RemoteSession
 }
@@ -58,11 +63,11 @@ type admin struct {
 // Admin serves the sign-in page under /admin/, behind HTTP basic auth (any
 // user name). It drives a live browser on the server, so none of its frames or
 // input are ever logged or stored.
-func Admin(password string,
+func Admin(password string, proxies *clientip.Resolver,
 	start func(context.Context, time.Duration) (*strava.RemoteSession, error),
 	save func(context.Context, []strava.Cookie) error,
 ) http.Handler {
-	a := &admin{password: sha256.Sum256([]byte(password)), start: start, save: save}
+	a := &admin{password: sha256.Sum256([]byte(password)), proxies: proxies, start: start, save: save}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /admin/{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -93,7 +98,9 @@ func (a *admin) check(client, password string) (ok, blocked bool) {
 	for _, n := range a.failed {
 		total += n
 	}
-	if a.failed[client] >= clientFailures || total >= totalFailures {
+	last, seen := a.known[client]
+	known := seen && time.Since(last) < knownFor
+	if a.failed[client] >= clientFailures || (total >= totalFailures && !known) {
 		return false, true
 	}
 	sum := sha256.Sum256([]byte(password))
@@ -101,6 +108,10 @@ func (a *admin) check(client, password string) (ok, blocked bool) {
 		a.failed[client]++
 		return false, false
 	}
+	if a.known == nil {
+		a.known = map[string]time.Time{}
+	}
+	a.known[client] = time.Now()
 	return true, false
 }
 
@@ -109,13 +120,7 @@ func (a *admin) auth(next http.Handler) http.Handler {
 		_, pw, sent := r.BasicAuth()
 		ok, blocked := false, false
 		if sent {
-			// Behind a proxy every request has the proxy's address, so the
-			// per-address limit then acts as a tighter total one.
-			client, _, err := net.SplitHostPort(r.RemoteAddr)
-			if err != nil {
-				client = r.RemoteAddr
-			}
-			ok, blocked = a.check(client, pw)
+			ok, blocked = a.check(a.proxies.IP(r), pw)
 		}
 		if blocked {
 			http.Error(w, "too many wrong passwords; try again later", http.StatusTooManyRequests)

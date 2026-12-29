@@ -16,7 +16,9 @@ make gateway-sync DETAILS=50  # one sync now
 ```
 
 After 5 wrong passwords from one address, or 30 in total, `/admin` answers 429
-for up to 15 minutes. A restart clears it.
+for up to 15 minutes. The total limit skips addresses that signed in within the
+last 24 hours. A restart clears everything. Behind a reverse proxy, set
+`GATEWAY_TRUSTED_PROXIES` to its address, or all clients count as one.
 
 Instead of signing in at `/admin` you can import cookies with
 `make gateway-cookies FILE=cookies.json` (delete the file afterwards).
