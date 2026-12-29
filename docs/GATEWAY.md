@@ -10,12 +10,17 @@ may breach Strava's terms: use it at your own risk, for your own data only.
 
 ## Run
 
-With Docker, from a checkout of this repository:
+With Docker, using the published image:
 
 ```sh
-docker compose -f docker-compose.gateway.yml up -d      # or: make gateway-alone-up
-docker compose -f docker-compose.gateway.yml exec gateway cat /data/setup-code
+docker run -d --name strava-gateway -p 127.0.0.1:8091:8091 -v strava-gateway:/data ghcr.io/mrcodeeu/strava-gateway:latest
+docker exec strava-gateway cat /data/setup-code
 ```
+
+For a hardened setup use
+[`docker-compose.gateway.yml`](../docker-compose.gateway.yml):
+`docker compose -f docker-compose.gateway.yml up -d`, then
+`docker compose -f docker-compose.gateway.yml exec gateway cat /data/setup-code`.
 
 Without Docker (needs Go and Chrome or Chromium): `make gateway`, then
 `make gateway-setup-code`.

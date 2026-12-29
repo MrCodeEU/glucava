@@ -5,6 +5,8 @@
 name: strava-gateway
 services:
   gateway:
+    # Pulled if published; "make gateway-alone-up" builds it from this checkout.
+    image: ghcr.io/mrcodeeu/strava-gateway:latest
     build:
       context: .
       dockerfile: Dockerfile.gateway
