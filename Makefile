@@ -82,7 +82,7 @@ site: ## preview the project site on http://127.0.0.1:8000 (docs/site + docs/img
 ## ---- Strava gateway -------------------------------------------------------
 
 gateway-build: ## compile ./strava-gateway
-	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o $(GATEWAY_BIN) ./cmd/strava-gateway
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.buildID=$(VERSION)" -o $(GATEWAY_BIN) ./cmd/strava-gateway
 
 gateway: gateway-build ## run the gateway and its web page on GATEWAY_ADDR
 	./$(GATEWAY_BIN) serve --dir $(GATEWAY_DIR) --http $(GATEWAY_ADDR) --details $(DETAILS)

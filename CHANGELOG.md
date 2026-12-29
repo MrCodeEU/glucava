@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
 ### Changed
 - **Breaking: Strava moved into its own service, `strava-gateway`.** Glucava no longer drives a browser; it calls the gateway, and its image no longer contains Chromium. To upgrade: run the gateway next to Glucava (see `docker-compose.yml`), set `GLUCAVA_GATEWAY_URL` and `GLUCAVA_GATEWAY_TOKEN`, and sign in to Strava again on the gateway's web page. Glucose data, settings and history stay.
 - The `glucava strava` commands are now `strava-gateway` commands (`make gateway-check`, `gateway-probe`, ...). `GLUCAVA_STRAVA_SELECTOR_*` and `GLUCAVA_USER_AGENT` are now `GATEWAY_STRAVA_SELECTOR_*` and `GATEWAY_USER_AGENT`.
