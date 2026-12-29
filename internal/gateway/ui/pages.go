@@ -394,7 +394,7 @@ func (s *server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/settings", "blocked")
 	case !ok:
 		redirect(w, r, "/settings", "badpassword")
-	case len(password) < MinPassword || len(password) > 72:
+	case len(password) < MinPassword || len(password) > MaxPassword:
 		redirect(w, r, "/settings", "short")
 	default:
 		if err := s.setPassword(r.Context(), password); err != nil {

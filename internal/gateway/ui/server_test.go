@@ -261,13 +261,13 @@ func TestChangingTheConfiguredPasswordSignsOut(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	long := strings.Repeat("x", 100)
+	long := strings.Repeat("x", MaxPassword)
 	for _, step := range []struct {
 		from, to string
 		keep     bool
 	}{
 		{password, password, true}, {password, "another password", false}, {password, "", false},
-		{"", password, false}, {"", "", true}, {long, long, true}, {long, long + "y", false},
+		{"", password, false}, {"", "", true}, {long, long, true}, {long, long[1:] + "y", false},
 	} {
 		start(step.from)
 		session, err := store.NewSession(ctx, time.Hour)

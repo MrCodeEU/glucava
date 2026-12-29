@@ -6,7 +6,6 @@ package ui
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"errors"
@@ -55,8 +54,10 @@ type Config struct {
 }
 
 const (
-	// MinPassword is the shortest admin password accepted.
+	// MinPassword and MaxPassword bound the admin password, in bytes. bcrypt
+	// takes no more than 72.
 	MinPassword = 12
+	MaxPassword = 72
 	sessionTTL  = 3 * 24 * time.Hour
 	cookieName  = "gateway_session"
 	keyPassword = "admin_password_bcrypt"
@@ -185,14 +186,13 @@ func (s *server) bindSessions(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// bcrypt takes 72 bytes at most, and a configured password may be longer.
-	sum := sha256.Sum256([]byte(s.Password))
-	if s.Password == "" && old == "" || s.Password != "" && bcrypt.CompareHashAndPassword([]byte(old), sum[:]) == nil {
+	configured := []byte(s.Password)
+	if s.Password == "" && old == "" || s.Password != "" && bcrypt.CompareHashAndPassword([]byte(old), configured) == nil {
 		return nil
 	}
 	var next []byte
 	if s.Password != "" {
-		if next, err = bcrypt.GenerateFromPassword(sum[:], bcrypt.DefaultCost); err != nil {
+		if next, err = bcrypt.GenerateFromPassword(configured, bcrypt.DefaultCost); err != nil {
 			return err
 		}
 	}
@@ -321,7 +321,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 		redirect(w, r, "/setup", "blocked")
 	case !ok:
 		redirect(w, r, "/setup", "badcode")
-	case len(password) < MinPassword || len(password) > 72:
+	case len(password) < MinPassword || len(password) > MaxPassword:
 		redirect(w, r, "/setup", "short")
 	default:
 		if err := s.setPassword(r.Context(), password); err != nil {
@@ -371,7 +371,8 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: s.Proxies.Secure(r)})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 

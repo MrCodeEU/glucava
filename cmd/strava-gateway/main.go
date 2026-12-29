@@ -175,8 +175,8 @@ func command() *cobra.Command {
 				}
 			}
 			password := os.Getenv("GATEWAY_ADMIN_PASSWORD")
-			if password != "" && len(password) < ui.MinPassword {
-				return fmt.Errorf("GATEWAY_ADMIN_PASSWORD needs at least %d characters", ui.MinPassword)
+			if password != "" && (len(password) < ui.MinPassword || len(password) > ui.MaxPassword) {
+				return fmt.Errorf("GATEWAY_ADMIN_PASSWORD needs %d to %d characters", ui.MinPassword, ui.MaxPassword)
 			}
 			proxies, err := clientip.Parse(os.Getenv("GATEWAY_TRUSTED_PROXIES"))
 			if err != nil {

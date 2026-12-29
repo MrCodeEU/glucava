@@ -2,7 +2,9 @@
 
 SHELL := /bin/bash
 BIN := glucava
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# A tag name may hold shell characters, and recipes read VERSION as $$VERSION,
+# never pasted into the command.
+VERSION ?= $(shell { git describe --tags --always --dirty 2>/dev/null || echo dev; } | tr -cd 'A-Za-z0-9._+-')
 PORT ?= 8090
 ADDR ?= 127.0.0.1:$(PORT)
 DEMO_PW ?= demo-password-123
@@ -82,7 +84,7 @@ site: ## preview the project site on http://127.0.0.1:8000 (docs/site + docs/img
 ## ---- Strava gateway -------------------------------------------------------
 
 gateway-build: ## compile ./strava-gateway
-	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.buildID=$(VERSION)" -o $(GATEWAY_BIN) ./cmd/strava-gateway
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.buildID=$$VERSION" -o $(GATEWAY_BIN) ./cmd/strava-gateway
 
 gateway: gateway-build ## run the gateway and its web page on GATEWAY_ADDR
 	./$(GATEWAY_BIN) serve --dir $(GATEWAY_DIR) --http $(GATEWAY_ADDR) --details $(DETAILS)
@@ -172,7 +174,7 @@ css-check: css gateway-css ## fail if a committed app.css is stale (CI)
 ## ---- quality ------------------------------------------------------------
 
 build: ## compile ./glucava
-	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.buildID=$(VERSION)" -o $(BIN) ./cmd/glucava
+	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.buildID=$$VERSION" -o $(BIN) ./cmd/glucava
 
 test: ## unit tests with the race detector
 	go test -race -timeout 25m ./...
