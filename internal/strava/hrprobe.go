@@ -71,7 +71,7 @@ func (w *Writer) ProbeHeartRate(ctx context.Context, stravaID string) ([]HRAttem
 func (w *Writer) fetchRaw(ctx context.Context, path string) (status int, respType, contentType, body string, err error) {
 	js := `fetch(` + jsStr(path) + `,{credentials:'include',redirect:'manual',
 	  headers:{'X-Requested-With':'XMLHttpRequest','Accept':'application/json, text/plain, */*'}})
-	  .then(r=>r.text().then(t=>JSON.stringify({type:r.type,status:r.status,ct:r.headers.get('content-type')||'',body:t.slice(0,2000000)})))`
+	  .then(r=>r.text().then(t=>JSON.stringify({type:r.type,status:r.status,ct:r.headers.get('content-type')||'',body:t.slice(0,32000000)})))`
 	res, err := chromedp.Run(ctx, chromedp.Evaluate[string](js, chromedp.EvalAwaitPromise))
 	if err != nil {
 		return 0, "", "", "", fmt.Errorf("strava: fetch %s: %w", path, err)

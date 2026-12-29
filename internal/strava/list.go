@@ -178,8 +178,12 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]Activity, error)
 func activityStart(m map[string]any, loc *time.Location) (time.Time, bool) {
 	for _, k := range []string{"start_time", "start_date"} {
 		if s, ok := m[k].(string); ok {
-			if t, err := time.Parse(time.RFC3339, s); err == nil {
-				return t.UTC(), true
+			// The real response (checked 2026-12) writes the offset without a
+			// colon, "+0000", which RFC3339 does not accept.
+			for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05-0700"} {
+				if t, err := time.Parse(layout, s); err == nil {
+					return t.UTC(), true
+				}
 			}
 		}
 	}

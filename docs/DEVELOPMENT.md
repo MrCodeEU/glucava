@@ -26,6 +26,7 @@ Set `CHROME_PATH` to run the browser tests; without a Chrome they are skipped. O
 | `internal/ingest` | stores live readings continuously |
 | `internal/stats`, `internal/render` | TIR/min/max/avg, sparkline, description block and merge/strip |
 | `internal/strava` | chromedp writer, cookie handling, remote sign-in browser, activity listing, dry run, `probe`. Imports nothing else from Glucava, as it will move into the Strava gateway |
+| `cmd/strava-gateway`, `internal/gateway` | Strava-shaped read API over synced data, see `docs/GATEWAY.md` |
 | `internal/stravajobs` | adapts `internal/strava` to the types and errors of `internal/jobs` |
 | `internal/poll` | finds new activities from the web session |
 | `internal/trigger`, `internal/tokens` | `POST /api/trigger` and `gst_` bearer tokens |

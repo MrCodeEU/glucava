@@ -7,3 +7,5 @@ shots/
 .env
 .site/
 .bin/
+gateway_data/
+/strava-gateway
