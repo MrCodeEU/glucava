@@ -44,7 +44,7 @@ where you train and the gateway's address.
 `GATEWAY_ADMIN_PASSWORD` (12 characters or more) sets the password from the
 environment instead. After 5 wrong passwords from one address, or 30 in total,
 sign-in is refused for up to 15 minutes. The total limit skips addresses that
-signed in within the last 24 hours. A restart clears both. Behind a reverse
+signed in within the last 24 hours. A restart clears both. Changing that variable signs everyone out. Behind a reverse
 proxy, set `GATEWAY_TRUSTED_PROXIES` to its address, or all clients count as one.
 
 ## Command line

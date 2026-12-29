@@ -383,10 +383,10 @@ func (s *server) settingsPassword(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	current, password := r.PostFormValue("current"), r.PostFormValue("password") // before the lock, see setup
 	ok, blocked, err := s.attempt(s.Proxies.IP(r), func() (bool, error) {
-		return s.passwordMatches(r.Context(), r.PostFormValue("current"))
+		return s.passwordMatches(r.Context(), current)
 	})
-	password := r.PostFormValue("password")
 	switch {
 	case err != nil:
 		fail(w, err)

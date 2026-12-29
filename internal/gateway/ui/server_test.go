@@ -243,3 +243,58 @@ func TestPagesRender(t *testing.T) {
 		}
 	}
 }
+
+func TestChangingTheConfiguredPasswordSignsOut(t *testing.T) {
+	store, err := gateway.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	start := func(pw string) { New(Config{Store: store, Password: pw}) }
+	long := strings.Repeat("x", 100)
+	for _, step := range []struct {
+		from, to string
+		keep     bool
+	}{
+		{password, password, true}, {password, "another password", false}, {password, "", false},
+		{"", password, false}, {"", "", true}, {long, long, true}, {long, long + "y", false},
+	} {
+		start(step.from)
+		session, err := store.NewSession(ctx, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start(step.to)
+		if ok, err := store.Session(ctx, session); err != nil || ok != step.keep {
+			t.Errorf("%.10q to %.10q: signed in = %v, %v; want %v", step.from, step.to, ok, err, step.keep)
+		}
+	}
+}
+
+// A sender that stalls in the middle of a form must not stop others signing in.
+func TestSlowFormDoesNotBlockSignIn(t *testing.T) {
+	s := newSite(t, func(c *Config) { c.Password = password })
+	body, slow := io.Pipe()
+	req, err := http.NewRequest("POST", s.url+"/login", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if res, err := http.DefaultClient.Do(req); err == nil {
+			_ = res.Body.Close()
+		}
+	}()
+	defer func() { _ = slow.Close(); <-done }()
+	if _, err := slow.Write([]byte("password=")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	s.c.Timeout = 5 * time.Second
+	if _, at, _ := s.do("POST", "/login", url.Values{"password": {password}}); at != "/" {
+		t.Errorf("sign-in while another form hangs ended at %s", at)
+	}
+}

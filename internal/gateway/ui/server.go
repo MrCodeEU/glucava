@@ -6,6 +6,7 @@ package ui
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"errors"
@@ -59,6 +60,7 @@ const (
 	cookieName  = "gateway_session"
 	keyPassword = "admin_password_bcrypt"
 	maxBody     = 256 << 10
+	bodyTimeout = 30 * time.Second
 )
 
 // Wrong passwords allowed per failureWindow, from one address and in total.
@@ -89,6 +91,12 @@ type server struct {
 // New returns the UI's handler.
 func New(c Config) http.Handler {
 	s := &server{Config: c}
+	if err := s.bindSessions(context.Background()); err != nil {
+		slog.Error("ui: check the admin password; signing everyone out", "err", err)
+		if err := s.Store.EndSessions(context.Background(), ""); err != nil {
+			slog.Error("ui: end sessions", "err", err)
+		}
+	}
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
@@ -142,6 +150,11 @@ func (s *server) headers(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		if r.Method == http.MethodPost {
+			// A form arrives at once or not at all. Not every ResponseWriter
+			// can set this, and the size limit holds regardless.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(bodyTimeout))
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -158,6 +171,35 @@ func (s *server) hasPassword(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	return HasPassword(ctx, s.Store)
+}
+
+// keySessionPassword remembers, hashed, the configured password that sessions
+// were made under. Empty means the password chosen in the UI.
+const keySessionPassword = "session_password_bcrypt"
+
+// bindSessions signs everyone out when GATEWAY_ADMIN_PASSWORD was changed, set
+// or removed since the last start, so that changing it locks out whoever knew
+// the old one.
+func (s *server) bindSessions(ctx context.Context) error {
+	old, _, err := s.Store.Get(ctx, keySessionPassword)
+	if err != nil {
+		return err
+	}
+	// bcrypt takes 72 bytes at most, and a configured password may be longer.
+	sum := sha256.Sum256([]byte(s.Password))
+	if s.Password == "" && old == "" || s.Password != "" && bcrypt.CompareHashAndPassword([]byte(old), sum[:]) == nil {
+		return nil
+	}
+	var next []byte
+	if s.Password != "" {
+		if next, err = bcrypt.GenerateFromPassword(sum[:], bcrypt.DefaultCost); err != nil {
+			return err
+		}
+	}
+	if err := s.Store.EndSessions(ctx, ""); err != nil {
+		return err
+	}
+	return s.Store.Set(ctx, keySessionPassword, string(next))
 }
 
 func (s *server) passwordMatches(ctx context.Context, password string) (bool, error) {
@@ -266,10 +308,12 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
+	// The body is read before attempt takes its lock, which a slow sender would
+	// otherwise hold.
+	code, password := r.PostFormValue("code"), r.PostFormValue("password")
 	ok, blocked, err := s.attempt(s.Proxies.IP(r), func() (bool, error) {
-		return s.SetupCode != "" && subtle.ConstantTimeCompare([]byte(r.PostFormValue("code")), []byte(s.SetupCode)) == 1, nil
+		return s.SetupCode != "" && subtle.ConstantTimeCompare([]byte(code), []byte(s.SetupCode)) == 1, nil
 	})
-	password := r.PostFormValue("password")
 	switch {
 	case err != nil:
 		fail(w, err)
@@ -303,8 +347,9 @@ func (s *server) loginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
+	password := r.PostFormValue("password") // before the lock, see setup
 	ok, blocked, err := s.attempt(s.Proxies.IP(r), func() (bool, error) {
-		return s.passwordMatches(r.Context(), r.PostFormValue("password"))
+		return s.passwordMatches(r.Context(), password)
 	})
 	switch {
 	case err != nil:
