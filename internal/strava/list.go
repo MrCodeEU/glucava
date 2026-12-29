@@ -9,8 +9,6 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-
-	"github.com/MrCodeEU/glucava/internal/jobs"
 )
 
 // listPath is the JSON endpoint behind Strava's "My Activities" training log.
@@ -19,7 +17,7 @@ import (
 const listPath = "/athlete/training_activities"
 
 // ListRecent returns the newest activities from the logged-in web session.
-func (w *Writer) ListRecent(ctx context.Context, limit int) ([]jobs.Activity, error) {
+func (w *Writer) ListRecent(ctx context.Context, limit int) ([]Activity, error) {
 	raw, err := w.FetchRecentRaw(ctx, limit)
 	if err != nil {
 		return nil, err
@@ -65,8 +63,8 @@ const findPageSize = 30
 // exhausted. Unlike ListRecent, this can find an activity the poller never
 // queued, e.g. because it predates this app or is older than its MaxAge, so
 // it can be processed by hand from the web UI.
-func (w *Writer) FindActivity(ctx context.Context, stravaID string) (*jobs.Activity, error) {
-	var found *jobs.Activity
+func (w *Writer) FindActivity(ctx context.Context, stravaID string) (*Activity, error) {
+	var found *Activity
 	err := w.withBrowser(ctx, func(ctx context.Context) error {
 		loc, err := w.navigate(ctx, w.cfg.BaseURL+"/dashboard")
 		if err != nil {
@@ -128,7 +126,7 @@ func (w *Writer) fetchActivitiesJSON(ctx context.Context, limit, page int) ([]by
 
 // ParseTrainingActivities reads the training log JSON. Times given without a zone
 // (Strava's "local raw" epoch) are interpreted in loc, which defaults to time.Local.
-func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, error) {
+func ParseTrainingActivities(raw []byte, loc *time.Location) ([]Activity, error) {
 	if loc == nil {
 		loc = time.Local
 	}
@@ -139,7 +137,7 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, e
 		return nil, fmt.Errorf("strava: decode activity list: %w", err)
 	}
 
-	var out []jobs.Activity
+	var out []Activity
 	for _, m := range doc.Models {
 		id := idString(m["id"])
 		if id == "" {
@@ -163,7 +161,7 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, e
 		// 0 as "missing" and falls through to the next key).
 		distance, _ := number(m["distance_raw"])
 		elevation, _ := number(m["elevation_gain_raw"])
-		out = append(out, jobs.Activity{
+		out = append(out, Activity{
 			StravaID:      id,
 			Name:          str(m["name"]),
 			Sport:         firstString(m, "sport_type", "type", "activity_type_display_name"),
@@ -171,7 +169,6 @@ func ParseTrainingActivities(raw []byte, loc *time.Location) ([]jobs.Activity, e
 			Duration:      time.Duration(secs) * time.Second,
 			Distance:      distance,
 			ElevationGain: elevation,
-			Status:        jobs.StatusPending,
 		})
 	}
 	return out, nil

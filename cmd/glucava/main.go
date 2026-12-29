@@ -39,6 +39,7 @@ import (
 	"github.com/MrCodeEU/glucava/internal/stats"
 	"github.com/MrCodeEU/glucava/internal/store"
 	"github.com/MrCodeEU/glucava/internal/strava"
+	"github.com/MrCodeEU/glucava/internal/stravajobs"
 	"github.com/MrCodeEU/glucava/internal/taskerprofile"
 	"github.com/MrCodeEU/glucava/internal/tokens"
 	"github.com/MrCodeEU/glucava/internal/trigger"
@@ -147,7 +148,7 @@ func main() {
 			writer, source, lister, session = &demo.Writer{Delay: 1500 * time.Millisecond}, demo.Source{}, &demo.Lister{Store: st}, demo.Session{}
 			sourceName = demo.SourceName
 		} else {
-			sw := newStravaWriter(vault, tun)
+			sw := stravajobs.New(newStravaWriter(vault, tun))
 			src, err := newSource(os.Getenv("GLUCAVA_SOURCE"), st, vault)
 			if err != nil {
 				return err
