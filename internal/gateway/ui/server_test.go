@@ -47,7 +47,11 @@ func newSite(t *testing.T, change func(*Config)) *site {
 	if change != nil {
 		change(&c)
 	}
-	srv := httptest.NewServer(New(c))
+	handler, err := New(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -251,7 +255,12 @@ func TestChangingTheConfiguredPasswordSignsOut(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	ctx := context.Background()
-	start := func(pw string) { New(Config{Store: store, Password: pw}) }
+	start := func(pw string) {
+		t.Helper()
+		if _, err := New(Config{Store: store, Password: pw}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	long := strings.Repeat("x", 100)
 	for _, step := range []struct {
 		from, to string
@@ -296,5 +305,16 @@ func TestSlowFormDoesNotBlockSignIn(t *testing.T) {
 	s.c.Timeout = 5 * time.Second
 	if _, at, _ := s.do("POST", "/login", url.Values{"password": {password}}); at != "/" {
 		t.Errorf("sign-in while another form hangs ended at %s", at)
+	}
+}
+
+func TestNoStartWhenSessionsCannotBeChecked(t *testing.T) {
+	store, err := gateway.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = store.Close()
+	if h, err := New(Config{Store: store, Password: password}); err == nil || h != nil {
+		t.Errorf("New on a broken store = %v, %v", h, err)
 	}
 }

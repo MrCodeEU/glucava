@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -88,14 +89,13 @@ type server struct {
 	checkOK bool
 }
 
-// New returns the UI's handler.
-func New(c Config) http.Handler {
+// New returns the UI's handler. It fails rather than serve with sessions it
+// could not check.
+func New(c Config) (http.Handler, error) {
 	s := &server{Config: c}
+	// Without this check, sessions from an old password would stay valid.
 	if err := s.bindSessions(context.Background()); err != nil {
-		slog.Error("ui: check the admin password; signing everyone out", "err", err)
-		if err := s.Store.EndSessions(context.Background(), ""); err != nil {
-			slog.Error("ui: end sessions", "err", err)
-		}
+		return nil, fmt.Errorf("check the admin password against the sessions: %w", err)
 	}
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
@@ -132,7 +132,7 @@ func New(c Config) http.Handler {
 		mux.Handle(pattern, s.signedIn(h))
 	}
 	// Refuse other sites' requests; the cookie is SameSite=Strict as well.
-	return s.headers(http.NewCrossOriginProtection().Handler(mux))
+	return s.headers(http.NewCrossOriginProtection().Handler(mux)), nil
 }
 
 const (

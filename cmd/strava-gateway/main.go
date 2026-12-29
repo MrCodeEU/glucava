@@ -190,7 +190,7 @@ func command() *cobra.Command {
 			mux := http.NewServeMux()
 			mux.Handle("/api/v3/", api)
 			mux.Handle("/health", api)
-			mux.Handle("/", ui.New(ui.Config{
+			web, err := ui.New(ui.Config{
 				Store: a.store, Syncer: syncer, Kick: kickSync, Proxies: proxies, Build: buildID,
 				Every: every, Details: details,
 				Password: password, SetupCode: code, SharedToken: writeToken != "",
@@ -201,7 +201,11 @@ func command() *cobra.Command {
 				},
 				CheckSession: w.CheckSession, StartRemote: w.StartRemote,
 				Cookies: a.loadCookies, SaveCookies: a.saveCookies,
-			}))
+			})
+			if err != nil {
+				return err
+			}
+			mux.Handle("/", web)
 			srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 			go syncer.Run(ctx, every, kick)
 			go func() {
