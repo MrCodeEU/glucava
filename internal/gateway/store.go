@@ -35,6 +35,15 @@ CREATE TABLE IF NOT EXISTS streams (
 	data BLOB NOT NULL           -- gzipped JSON object: type -> array
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens (
+	id INTEGER PRIMARY KEY,
+	name TEXT NOT NULL UNIQUE,
+	hash TEXT NOT NULL UNIQUE,
+	write INTEGER NOT NULL,
+	created INTEGER NOT NULL,
+	used INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 `
 
 // Open opens (and creates) the database in dir.
@@ -181,6 +190,7 @@ func (s *Store) Streams(ctx context.Context, id int64) (map[string]json.RawMessa
 // Query selects activities. Zero values mean no bound.
 type Query struct {
 	ID            int64
+	Sport         string
 	After, Before time.Time
 	Limit, Offset int
 	OldestFirst   bool
@@ -199,9 +209,9 @@ func (s *Store) Activities(ctx context.Context, q Query) ([]Record, error) {
 		limit = -1
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, start, log, detail FROM activities
-		WHERE start > ? AND start < ? AND (? = 0 OR id = ?)
+		WHERE start > ? AND start < ? AND (? = 0 OR id = ?) AND (? = '' OR json_extract(log, '$.sport_type') = ?)
 		ORDER BY CASE WHEN ? THEN start ELSE -start END LIMIT ? OFFSET ?`,
-		after, before, q.ID, q.ID, q.OldestFirst, limit, q.Offset)
+		after, before, q.ID, q.ID, q.Sport, q.Sport, q.OldestFirst, limit, q.Offset)
 	if err != nil {
 		return nil, err
 	}

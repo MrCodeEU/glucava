@@ -60,7 +60,7 @@ worse than not having the list.
   strips the URL from `url.Error` for this reason — follow that pattern for
   any new outbound client.
 - **The remote sign-in browser (`internal/strava/remote.go`, served by
-  `internal/gateway/admin.go`) is a live browser on the server, driven by
+  `internal/gateway/ui/browser.go`) is a live browser on the server, driven by
   whoever holds the gateway's admin password.** Never log or persist its
   frames, key events or typed text, and never store anything but the Strava
   cookies it captures. Page loads are limited to Strava and its SSO providers
@@ -70,6 +70,10 @@ worse than not having the list.
 - **Only the gateway holds the Strava session.** Glucava must not get its own
   browser or cookies back. Gateway write endpoints need the write token and,
   for descriptions, the text the change was based on.
+- **The gateway's web page (`internal/gateway/ui`) stands alone**: nothing in
+  it may assume Glucava or glucose data. Every route except setup, login and
+  static files goes through `signedIn`. Its CSS is Tailwind too: class strings
+  are whole literals, and `make gateway-css` after changing them.
 - **Activity ids are untrusted input** wherever they reach a URL, a SQL
   filter, or inline JS. Match `^\d+$` first (see `digits` in
   `internal/web/handlers.go`) and route inline JS string values through

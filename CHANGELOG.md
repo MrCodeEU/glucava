@@ -5,15 +5,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Changed
-- **Breaking: Strava moved into its own service, `strava-gateway`.** Glucava no longer drives a browser; it calls the gateway, and its image no longer contains Chromium. To upgrade: run the gateway next to Glucava (see `docker-compose.yml`), set `GLUCAVA_GATEWAY_URL` and `GLUCAVA_GATEWAY_TOKEN`, and sign in to Strava again on the gateway's `/admin/` page. Glucose data, settings and history stay.
+- **Breaking: Strava moved into its own service, `strava-gateway`.** Glucava no longer drives a browser; it calls the gateway, and its image no longer contains Chromium. To upgrade: run the gateway next to Glucava (see `docker-compose.yml`), set `GLUCAVA_GATEWAY_URL` and `GLUCAVA_GATEWAY_TOKEN`, and sign in to Strava again on the gateway's web page. Glucose data, settings and history stay.
 - The `glucava strava` commands are now `strava-gateway` commands (`make gateway-check`, `gateway-probe`, ...). `GLUCAVA_STRAVA_SELECTOR_*` and `GLUCAVA_USER_AGENT` are now `GATEWAY_STRAVA_SELECTOR_*` and `GATEWAY_USER_AGENT`.
 - Cookie import and the sign-in browser are gone from Glucava's web UI. The old encrypted cookies stay in its database, unused.
 
 ### Added
-- `strava-gateway`: your Strava activities and streams over a read API shaped like Strava's v3, plus description and photo writes.
+- `strava-gateway`: your Strava activities and streams over a read API shaped like Strava's v3, plus description and photo writes. It works on its own (`docker-compose.gateway.yml`), with a web page for first-run setup, Strava sign-in, sync status, activities with routes and charts, and named API tokens.
 
 ### Fixed
 - Activity start times no longer depend on the server's time zone.
+- Backspace, Enter, the arrow keys and shortcuts work in the Strava sign-in browser.
 
 ## [0.9.9] - 2026-12-19
 

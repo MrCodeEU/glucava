@@ -50,7 +50,7 @@ Real use, with Docker Compose (Glucava and the gateway):
 
 ```sh
 export GATEWAY_WRITE_TOKEN="$(openssl rand -base64 32)"   # shared by the two services; keep it
-export GATEWAY_ADMIN_PASSWORD='long-random-password'      # for the gateway's sign-in page
+export GATEWAY_ADMIN_PASSWORD='long-random-password'      # for the gateway's web page
 export GLUCAVA_SECRET_KEY="$(openssl rand -base64 32)"
 docker compose up -d --build
 ```
@@ -58,7 +58,7 @@ docker compose up -d --build
 Set your own `GLUCAVA_ADMIN_EMAIL` and `GLUCAVA_ADMIN_PASSWORD` in `docker-compose.yml`, and put a TLS reverse proxy in front of both. Then:
 
 1. Sign in to Glucava (port 8090), open **Settings**, enter Dexcom Share credentials (or `glucava dexcom set <user> --region us|ous|jp`). Enable Share in the Dexcom app. "Test connection" checks the login.
-2. Open the gateway's sign-in page (port 8091, `/admin/`, any user name, your `GATEWAY_ADMIN_PASSWORD`) and click **Open sign-in browser**. A browser running on the server appears; sign in to Strava in it as usual. Only the session cookies are kept, encrypted. Passkeys do not work in it.
+2. Open the gateway's web page (port 8091), sign in with your `GATEWAY_ADMIN_PASSWORD`, go to **Strava** and click **Open sign-in browser**. A browser running on the server appears; sign in to Strava in it as usual. Only the session cookies are kept, encrypted. Passkeys do not work in it.
 3. In Glucava, open **Strava** and press the test button.
 
 For development without Docker: put `GATEWAY_WRITE_TOKEN` and `GATEWAY_ADMIN_PASSWORD` in `.env`, then run `make gateway` and `make run` in two terminals.
@@ -102,7 +102,7 @@ For development without Docker: put `GATEWAY_WRITE_TOKEN` and `GATEWAY_ADMIN_PAS
 | `GLUCAVA_RETRY_BACKOFF` | waits before each retry of a failed job, comma-separated (default `1m,3m,10m`) |
 | `GLUCAVA_NOTIFY_COOLDOWN`, `GLUCAVA_NOTIFY_MAX_AGE` | one notification per event and activity per cooldown (default `6h`); undeliverable events older than max age are dropped (default `24h`) |
 | `GLUCAVA_GATEWAY_URL`, `GLUCAVA_GATEWAY_TOKEN` | address of the Strava gateway and a write token for it. Required |
-| `GLUCAVA_GATEWAY_PUBLIC_URL` | the gateway's `/admin/` page as your browser reaches it, linked from the Strava page |
+| `GLUCAVA_GATEWAY_PUBLIC_URL` | the gateway's `/strava` page as your browser reaches it, linked from the Strava page |
 | `GLUCAVA_ADMIN_UI=1` | expose PocketBase admin UI and API (off by default) |
 
 ## Email notifications (Gmail example)

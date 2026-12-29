@@ -2,14 +2,11 @@ package gateway
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/MrCodeEU/glucava/internal/strava"
 )
@@ -63,11 +60,11 @@ func TestWrites(t *testing.T) {
 	w := &fakeWriter{text: "mine"}
 	srv := httptest.NewServer(Handler(store, Options{Writer: w}))
 	t.Cleanup(srv.Close)
-	read, err := store.NewToken(ctx, false)
+	read, err := store.CreateToken(ctx, "r", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write, err := store.NewToken(ctx, true)
+	write, err := store.CreateToken(ctx, "w", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,60 +92,5 @@ func TestWrites(t *testing.T) {
 	}
 	if got := do("POST", "/photos", write, "\x89PNG\r\n\x1a\nxx"); got != http.StatusCreated || w.photos != 1 {
 		t.Errorf("photo: %d", got)
-	}
-}
-
-func TestAdminAuthAndOrigin(t *testing.T) {
-	srv := httptest.NewServer(Admin("a-long-password", nil, nil, nil))
-	t.Cleanup(srv.Close)
-	auth := func(pw string, extra ...string) http.Header {
-		r := &http.Request{Header: http.Header{}}
-		r.SetBasicAuth("x", pw)
-		if len(extra) == 2 {
-			r.Header.Set(extra[0], extra[1])
-		}
-		return r.Header
-	}
-	if got := request(t, "GET", srv.URL+"/admin/", "", http.Header{}); got != http.StatusUnauthorized {
-		t.Errorf("no password: %d", got)
-	}
-	if got := request(t, "GET", srv.URL+"/admin/", "", auth("wrong")); got != http.StatusUnauthorized {
-		t.Errorf("wrong password: %d", got)
-	}
-	if got := request(t, "GET", srv.URL+"/admin/", "", auth("a-long-password")); got != http.StatusOK {
-		t.Errorf("page: %d", got)
-	}
-	cross := auth("a-long-password", "Sec-Fetch-Site", "cross-site")
-	if got := request(t, "POST", srv.URL+"/admin/remote/start", "", cross); got != http.StatusForbidden {
-		t.Errorf("cross-site post: %d", got)
-	}
-}
-
-func TestAdminStopsGuessing(t *testing.T) {
-	a := &admin{password: sha256.Sum256([]byte("a-long-password"))}
-	for range clientFailures {
-		if ok, blocked := a.check("a", "wrong"); ok || blocked {
-			t.Fatalf("ok %v, blocked %v", ok, blocked)
-		}
-	}
-	// Once blocked, even the right password is not looked at.
-	if ok, blocked := a.check("a", "a-long-password"); ok || !blocked {
-		t.Errorf("after too many failures: ok %v, blocked %v", ok, blocked)
-	}
-	if ok, _ := a.check("b", "a-long-password"); !ok {
-		t.Error("another address must still get in")
-	}
-	for i := range totalFailures {
-		a.check(fmt.Sprint("c", i), "wrong")
-	}
-	if _, blocked := a.check("d", "a-long-password"); !blocked {
-		t.Error("the total limit did not apply")
-	}
-	if ok, _ := a.check("b", "a-long-password"); !ok {
-		t.Error("an address that signed in before must not be locked out by others")
-	}
-	a.since = time.Now().Add(-failureWindow - time.Second)
-	if ok, _ := a.check("a", "a-long-password"); !ok {
-		t.Error("the limit must end with the window")
 	}
 }

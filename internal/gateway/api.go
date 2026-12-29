@@ -2,11 +2,7 @@ package gateway
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -15,32 +11,6 @@ import (
 	"strings"
 	"time"
 )
-
-// The write token may also read; the read token can never change anything.
-const (
-	keyToken      = "token_sha256"
-	keyWriteToken = "write_token_sha256"
-)
-
-func hashToken(t string) string {
-	sum := sha256.Sum256([]byte(t))
-	return hex.EncodeToString(sum[:])
-}
-
-// NewToken replaces the read or the write token and returns the new one. Only
-// its hash is kept.
-func (s *Store) NewToken(ctx context.Context, write bool) (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	t := base64.RawURLEncoding.EncodeToString(b)
-	key := keyToken
-	if write {
-		key = keyWriteToken
-	}
-	return t, s.Set(ctx, key, hashToken(t))
-}
 
 type api struct {
 	Options
@@ -99,23 +69,13 @@ func fault(message string) map[string]any {
 	return map[string]any{"message": message, "errors": []any{}}
 }
 
-// allowed reports whether token may make this request.
+// allowed reports whether token may make this request. A write token may also
+// read; a read token can never change anything.
 func (a *api) allowed(ctx context.Context, token string, write bool) (bool, error) {
-	keys := []string{keyWriteToken}
-	if !write {
-		keys = append(keys, keyToken)
+	if a.WriteToken != "" && subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(hashToken(a.WriteToken))) == 1 {
+		return true, nil
 	}
-	ok := a.WriteToken != "" && subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(hashToken(a.WriteToken))) == 1
-	for _, k := range keys {
-		want, set, err := a.store.Get(ctx, k)
-		if err != nil {
-			return false, err
-		}
-		if set && subtle.ConstantTimeCompare([]byte(hashToken(token)), []byte(want)) == 1 {
-			ok = true
-		}
-	}
-	return ok, nil
+	return a.store.useToken(ctx, token, write)
 }
 
 func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.HandlerFunc {

@@ -1,4 +1,4 @@
-.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom shot mailshot site reset-mock reset-real clean gateway-build gateway gateway-sync gateway-token gateway-cookies gateway-image gateway-up gateway-down gateway-check gateway-photo gateway-probe gateway-list gateway-cookies-status gateway-secret
+.PHONY: help hooks css css-check build test vet i18n-check fmt lint vuln check mock demo dev run cli token dexcom shot mailshot site reset-mock reset-real clean gateway-build gateway gateway-sync gateway-token gateway-cookies gateway-image gateway-up gateway-down gateway-check gateway-photo gateway-probe gateway-list gateway-cookies-status gateway-secret gateway-css gateway-setup-code gateway-alone-up gateway-alone-down
 
 SHELL := /bin/bash
 BIN := glucava
@@ -26,7 +26,7 @@ DETAILS ?= 10
 # One GATEWAY_WRITE_TOKEN in .env is all the two need to share.
 GLUCAVA_GATEWAY_URL ?= http://$(GATEWAY_ADDR)
 GLUCAVA_GATEWAY_TOKEN ?= $(GATEWAY_WRITE_TOKEN)
-GLUCAVA_GATEWAY_PUBLIC_URL ?= http://$(GATEWAY_ADDR)/admin/
+GLUCAVA_GATEWAY_PUBLIC_URL ?= http://$(GATEWAY_ADDR)/strava
 
 # Without a system Chrome, fall back to the one Playwright downloaded.
 ifeq ($(strip $(CHROME_PATH)),)
@@ -84,14 +84,17 @@ site: ## preview the project site on http://127.0.0.1:8000 (docs/site + docs/img
 gateway-build: ## compile ./strava-gateway
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o $(GATEWAY_BIN) ./cmd/strava-gateway
 
-gateway: gateway-build ## run the gateway; sign-in page at /admin needs GATEWAY_ADMIN_PASSWORD in .env
+gateway: gateway-build ## run the gateway and its web page on GATEWAY_ADDR
 	./$(GATEWAY_BIN) serve --dir $(GATEWAY_DIR) --http $(GATEWAY_ADDR) --details $(DETAILS)
 
 gateway-sync: gateway-build ## one sync now: make gateway-sync [DETAILS=10]
 	./$(GATEWAY_BIN) sync --dir $(GATEWAY_DIR) --details $(DETAILS)
 
-gateway-token: gateway-build ## new API token: make gateway-token [WRITE=1]
-	./$(GATEWAY_BIN) token $(if $(filter 1,$(WRITE)),--write) --dir $(GATEWAY_DIR)
+gateway-token: gateway-build ## new API token: make gateway-token [WRITE=1] [NAME=..]
+	./$(GATEWAY_BIN) token $(if $(filter 1,$(WRITE)),--write) $(if $(NAME),--name "$(NAME)") --dir $(GATEWAY_DIR)
+
+gateway-setup-code: ## print the first-run setup code
+	@cat $(GATEWAY_DIR)/setup-code
 
 gateway-cookies: gateway-build ## import cookies: make gateway-cookies FILE=cookies.json
 	@test -n "$(FILE)" || { echo "usage: make gateway-cookies FILE=cookies.json"; exit 1; }
@@ -115,6 +118,12 @@ gateway-cookies-status: gateway-build ## stored cookie names and expiry
 
 gateway-secret: ## print a random value for GATEWAY_WRITE_TOKEN
 	@openssl rand -base64 32
+
+gateway-alone-up: ## run only the gateway in a container, without Glucava
+	docker compose -f docker-compose.gateway.yml up -d --build
+
+gateway-alone-down: ## stop it (its data volume stays)
+	docker compose -f docker-compose.gateway.yml down
 
 gateway-image: ## build the container image strava-gateway:dev
 	docker build -f Dockerfile.gateway -t strava-gateway:dev .
@@ -148,11 +157,17 @@ $(TAILWIND_BIN):
 	echo "$(TAILWIND_SHA256_$(TAILWIND_ARCH))  $@.tmp" | sha256sum -c - || { rm -f $@.tmp; exit 1; }
 	chmod +x $@.tmp && mv $@.tmp $@
 
+GATEWAY_CSS_IN := internal/gateway/ui/static/input.css
+GATEWAY_CSS_OUT := internal/gateway/ui/static/app.css
+
 css: $(TAILWIND_BIN) ## rebuild internal/web/static/app.css from input.css (Tailwind v4, commit the result)
 	$(TAILWIND_BIN) -i $(CSS_IN) -o $(CSS_OUT) --minify
 
-css-check: css ## fail if the committed app.css is stale (CI)
-	@git diff --exit-code -- $(CSS_OUT) || { echo "app.css is stale: run 'make css' and commit it"; exit 1; }
+gateway-css: $(TAILWIND_BIN) ## rebuild the gateway's app.css (commit the result)
+	$(TAILWIND_BIN) -i $(GATEWAY_CSS_IN) -o $(GATEWAY_CSS_OUT) --minify
+
+css-check: css gateway-css ## fail if a committed app.css is stale (CI)
+	@git diff --exit-code -- $(CSS_OUT) $(GATEWAY_CSS_OUT) || { echo "app.css is stale: run 'make css gateway-css' and commit it"; exit 1; }
 
 ## ---- quality ------------------------------------------------------------
 

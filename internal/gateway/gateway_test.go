@@ -82,7 +82,7 @@ func TestSyncAndAPI(t *testing.T) {
 
 	srv := httptest.NewServer(Handler(store, Options{}))
 	t.Cleanup(srv.Close)
-	token, err := store.NewToken(ctx, false)
+	token, err := store.CreateToken(ctx, "t", false)
 	if err != nil {
 		t.Fatal(err)
 	}

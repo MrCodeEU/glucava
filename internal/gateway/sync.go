@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/MrCodeEU/glucava/internal/strava"
@@ -32,6 +33,30 @@ type Syncer struct {
 	Store   *Store
 	Details int // activity pages read per cycle
 	Pause   func(context.Context) error
+
+	mu     sync.Mutex
+	status Status
+}
+
+// Status is what the background sync last did.
+type Status struct {
+	Running bool
+	Last    time.Time // end of the last run; zero before the first
+	Next    time.Time
+	Err     error // of the last run
+}
+
+// Status returns the current state of the background sync.
+func (s *Syncer) Status() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.status
+}
+
+func (s *Syncer) setStatus(change func(*Status)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	change(&s.status)
 }
 
 // Cycle reads the training log, then the detail of a few activities. The first
@@ -40,7 +65,8 @@ func (s *Syncer) Cycle(ctx context.Context) error {
 	if err := s.log(ctx); err != nil {
 		return fmt.Errorf("activity list: %w", err)
 	}
-	ids, err := s.Store.PendingDetails(ctx, s.Details)
+	_, per := s.Store.SyncSettings(ctx, 0, s.Details)
+	ids, err := s.Store.PendingDetails(ctx, per)
 	if err != nil {
 		return err
 	}
@@ -139,18 +165,25 @@ func (s *Syncer) log(ctx context.Context) error {
 }
 
 // Run cycles until ctx ends; a value on kick starts the next cycle at once.
+// every is the default interval, which the stored settings override.
 func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struct{}) {
 	for {
-		if err := s.Cycle(ctx); errors.Is(err, strava.ErrSessionExpired) {
-			slog.Error("sync: the Strava session expired; import new cookies")
+		s.setStatus(func(st *Status) { st.Running = true })
+		err := s.Cycle(ctx)
+		if errors.Is(err, strava.ErrSessionExpired) {
+			slog.Error("sync: the Strava session expired; sign in again")
 		} else if err != nil && ctx.Err() == nil {
 			slog.Error("sync", "err", err)
 		}
+		wait, _ := s.Store.SyncSettings(ctx, every, s.Details)
+		s.setStatus(func(st *Status) {
+			st.Running, st.Last, st.Next, st.Err = false, time.Now(), time.Now().Add(wait), err
+		})
 		select {
 		case <-ctx.Done():
 			return
 		case <-kick:
-		case <-time.After(every):
+		case <-time.After(wait):
 		}
 	}
 }

@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,15 +22,17 @@ import (
 
 	"github.com/MrCodeEU/glucava/internal/clientip"
 	"github.com/MrCodeEU/glucava/internal/gateway"
+	"github.com/MrCodeEU/glucava/internal/gateway/ui"
 	"github.com/MrCodeEU/glucava/internal/secrets"
 	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
 const (
-	cookiesKey  = "strava_cookies"
-	minPassword = 12
-	minToken    = 32
+	cookiesKey = "strava_cookies"
+	minToken   = 32
 )
+
+var buildID = "dev"
 
 type app struct {
 	dir    string
@@ -47,6 +52,54 @@ func (a *app) open(*cobra.Command, []string) error {
 	a.store = store
 	a.cipher, err = secrets.NewCipher(key)
 	return err
+}
+
+func (a *app) loadCookies(ctx context.Context) ([]strava.Cookie, error) {
+	sealed, ok, err := a.store.Get(ctx, cookiesKey)
+	if err != nil || !ok {
+		return nil, err
+	}
+	raw, err := a.cipher.Open(cookiesKey, sealed)
+	if err != nil {
+		return nil, err
+	}
+	return strava.DecodeCookies(raw)
+}
+
+// setupCodeFile holds the code that first-run setup asks for. It is a file, not
+// a log line, because a secret never goes into the log.
+const setupCodeFile = "setup-code"
+
+// setupCode returns the code, creating it while no password has been chosen.
+// It is empty when there is no setup to do.
+func (a *app) setupCode(ctx context.Context) (string, error) {
+	path := filepath.Join(a.dir, setupCodeFile)
+	done, err := ui.HasPassword(ctx, a.store)
+	if err != nil {
+		return "", err
+	}
+	if done || os.Getenv("GATEWAY_ADMIN_PASSWORD") != "" {
+		return "", removeSetupCode(a.dir)
+	}
+	if b, err := os.ReadFile(path); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+		return strings.TrimSpace(string(b)), nil
+	}
+	code, err := gateway.Secret()
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(path, []byte(code+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	slog.Info("first run: open the web page and enter the setup code", "file", path)
+	return code, nil
+}
+
+func removeSetupCode(dir string) error {
+	if err := os.Remove(filepath.Join(dir, setupCodeFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (a *app) saveCookies(ctx context.Context, c []strava.Cookie) error {
@@ -69,21 +122,11 @@ func (a *app) writer() (*strava.Writer, error) {
 		return nil, err
 	}
 	return strava.NewWriter(strava.Config{
-		Selectors: sel,
-		UserAgent: os.Getenv("GATEWAY_USER_AGENT"), // empty means the built-in one
-		BaseURL:   os.Getenv("GATEWAY_STRAVA_URL"), // empty means https://www.strava.com; set for tests
-		NoSandbox: os.Geteuid() == 0 || os.Getenv("GATEWAY_NO_SANDBOX") == "1",
-		LoadCookies: func() ([]strava.Cookie, error) {
-			sealed, ok, err := a.store.Get(context.Background(), cookiesKey)
-			if err != nil || !ok {
-				return nil, err
-			}
-			raw, err := a.cipher.Open(cookiesKey, sealed)
-			if err != nil {
-				return nil, err
-			}
-			return strava.DecodeCookies(raw)
-		},
+		Selectors:   sel,
+		UserAgent:   os.Getenv("GATEWAY_USER_AGENT"), // empty means the built-in one
+		BaseURL:     os.Getenv("GATEWAY_STRAVA_URL"), // empty means https://www.strava.com; set for tests
+		NoSandbox:   os.Geteuid() == 0 || os.Getenv("GATEWAY_NO_SANDBOX") == "1",
+		LoadCookies: func() ([]strava.Cookie, error) { return a.loadCookies(context.Background()) },
 		SaveCookies: func(c []strava.Cookie) error { return a.saveCookies(context.Background(), c) },
 		Pause:       func() { time.Sleep(time.Duration(400+rand.IntN(800)) * time.Millisecond) },
 	}), nil
@@ -124,29 +167,41 @@ func command() *cobra.Command {
 			if writeToken != "" && len(writeToken) < minToken {
 				return fmt.Errorf("GATEWAY_WRITE_TOKEN needs at least %d characters", minToken)
 			}
-			mux := http.NewServeMux()
-			mux.Handle("/", gateway.Handler(a.store, gateway.Options{Writer: w, Syncer: syncer, WriteToken: writeToken}))
 			kick := make(chan struct{}, 1)
-			if pw := os.Getenv("GATEWAY_ADMIN_PASSWORD"); pw == "" {
-				slog.Warn("GATEWAY_ADMIN_PASSWORD is not set: the sign-in page at /admin is off")
-			} else if len(pw) < minPassword {
-				return fmt.Errorf("GATEWAY_ADMIN_PASSWORD needs at least %d characters", minPassword)
-			} else {
-				proxies, err := clientip.Parse(os.Getenv("GATEWAY_TRUSTED_PROXIES"))
-				if err != nil {
-					return fmt.Errorf("GATEWAY_TRUSTED_PROXIES: %w", err)
+			kickSync := func() {
+				select {
+				case kick <- struct{}{}:
+				default:
 				}
-				mux.Handle("/admin/", gateway.Admin(pw, proxies, w.StartRemote, func(ctx context.Context, c []strava.Cookie) error {
-					if err := a.saveCookies(ctx, c); err != nil {
-						return err
-					}
-					select {
-					case kick <- struct{}{}:
-					default:
-					}
-					return nil
-				}))
 			}
+			password := os.Getenv("GATEWAY_ADMIN_PASSWORD")
+			if password != "" && len(password) < ui.MinPassword {
+				return fmt.Errorf("GATEWAY_ADMIN_PASSWORD needs at least %d characters", ui.MinPassword)
+			}
+			proxies, err := clientip.Parse(os.Getenv("GATEWAY_TRUSTED_PROXIES"))
+			if err != nil {
+				return fmt.Errorf("GATEWAY_TRUSTED_PROXIES: %w", err)
+			}
+			code, err := a.setupCode(ctx)
+			if err != nil {
+				return err
+			}
+			api := gateway.Handler(a.store, gateway.Options{Writer: w, Syncer: syncer, WriteToken: writeToken})
+			mux := http.NewServeMux()
+			mux.Handle("/api/v3/", api)
+			mux.Handle("/health", api)
+			mux.Handle("/", ui.New(ui.Config{
+				Store: a.store, Syncer: syncer, Kick: kickSync, Proxies: proxies, Build: buildID,
+				Every: every, Details: details,
+				Password: password, SetupCode: code, SharedToken: writeToken != "",
+				SetupDone: func() {
+					if err := removeSetupCode(a.dir); err != nil {
+						slog.Warn("remove setup code", "err", err)
+					}
+				},
+				CheckSession: w.CheckSession, StartRemote: w.StartRemote,
+				Cookies: a.loadCookies, SaveCookies: a.saveCookies,
+			}))
 			srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 			go syncer.Run(ctx, every, kick)
 			go func() {
@@ -204,17 +259,21 @@ func command() *cobra.Command {
 		}}
 
 	var write bool
-	token := &cobra.Command{Use: "token", Short: "Create a new API token, replacing the old one of its kind", Args: cobra.NoArgs,
+	var name string
+	token := &cobra.Command{Use: "token", Short: "Create a new API token", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			t, err := a.store.NewToken(cmd.Context(), write)
+			if name == "" {
+				name = "cli " + time.Now().Format("2006-01-02 15:04:05")
+			}
+			t, err := a.store.CreateToken(cmd.Context(), name, write)
 			if err != nil {
 				return err
 			}
 			fmt.Println(t)
 			return nil
 		}}
-
 	token.Flags().BoolVar(&write, "write", false, "allow changing activities (for Glucava; not needed to read)")
+	token.Flags().StringVar(&name, "name", "", "name shown on the tokens page")
 
 	var healthURL string
 	health := &cobra.Command{Use: "healthcheck", Short: "Check that a running server answers", Args: cobra.NoArgs,

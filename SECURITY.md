@@ -20,7 +20,7 @@ Glucava handles glucose data, Strava session cookies and Dexcom credentials. Ple
 - Forwarding headers are ignored unless the direct peer is listed in `GLUCAVA_TRUSTED_PROXIES`. Set it to your proxy address, otherwise all clients share the proxy's rate-limit bucket.
 - Run behind a TLS reverse proxy. Do not expose the port directly.
 - The Strava session is your own logged-in browser session, held only by `strava-gateway`. Automating the web UI may breach Strava's terms; use at your own risk.
-- The gateway speaks plain HTTP: keep it on a private network or behind TLS. Its write token can change activities; its read tokens cannot. The `/admin` sign-in page is off without `GATEWAY_ADMIN_PASSWORD` and limits wrong passwords.
+- The gateway speaks plain HTTP: keep it on a private network or behind TLS. Its write token can change activities; its read tokens cannot. Its web page needs a password (set on first run with a code from the data directory, or `GATEWAY_ADMIN_PASSWORD`) and limits wrong ones. Anyone signed in there controls the Strava session.
 - Notification requests never follow redirects. Webhook and ntfy URLs may point at private addresses on purpose (self-hosted ntfy); only the signed-in admin can set them. The same goes for the SMTP host of the email channel. Anything an admin can point glucava at is reachable from the server, so treat the admin login accordingly.
 - Before every Strava write, the merged description is checked: with all glucava blocks removed it must equal what Strava returned. Otherwise nothing is written (`jobs.ErrUnsafeMerge`), so a merge bug cannot damage your own text.
 - Scripted setup (`glucava config`, `glucava secrets set`) runs locally against the data dir and reads secrets from stdin, never argv.

@@ -1,0 +1,30 @@
+# strava-gateway on its own, without Glucava. See docs/GATEWAY.md.
+#   docker compose -f docker-compose.gateway.yml up -d
+#   docker compose -f docker-compose.gateway.yml exec gateway cat /data/setup-code
+#   then open http://127.0.0.1:8091
+name: strava-gateway
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.gateway
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8091:8091" # plain HTTP: put TLS in front before exposing it
+    volumes:
+      - gateway:/data
+    environment:
+      GATEWAY_ADMIN_PASSWORD: ${GATEWAY_ADMIN_PASSWORD:-} # empty: choose one in the browser on first run
+      GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-} # your reverse proxy, as IPs or CIDRs
+      TZ: ${TZ:-Europe/Vienna}
+      HOME: /tmp
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 1g
+volumes:
+  gateway:

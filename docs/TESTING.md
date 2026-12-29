@@ -29,9 +29,9 @@ confirms something listed as "unverified" in `AGENTS.md`, delete that line.
 - [ ] `curl -X POST -H "Authorization: Bearer gst_..." https://<host>/api/trigger` returns 202; a wrong token returns 401 and produces a `trigger_rejected` event.
 - [ ] Your phone automation (see [triggers.md](triggers.md)) fires and the activity is processed sooner than the poll interval.
 
-## Sign-in browser (gateway `/admin/`)
+## Sign-in browser (gateway `/strava`)
 
-- [ ] Gateway `/admin/` → **Open sign-in browser**: the Strava login appears, clicks, typing and paste work, and the page shows a hint once frames arrive.
+- [ ] Gateway **Strava** page → **Open sign-in browser**: the Strava login appears, clicks, typing and paste work, and the page shows a hint once frames arrive.
 - [ ] Sign in with email and password, and with Google; passkey options are not offered or fall back to a password. After the dashboard loads the browser closes by itself, `make gateway-cookies-status` shows the new cookies and Glucava's Strava test passes.
 - [ ] Open it while a poll or write is running: it waits up to 30 seconds, then reports that Strava is in use. A second tab gets the same message while one browser is open.
 - [ ] Press **Close**, or leave it open for 8 minutes: the browser goes away, no cookies change, and no `glucava-chrome-*` directory stays in the temp dir.

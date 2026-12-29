@@ -13,7 +13,7 @@ services:
     environment:
       GLUCAVA_GATEWAY_URL: http://gateway:8091
       GLUCAVA_GATEWAY_TOKEN: "${GATEWAY_WRITE_TOKEN:?generate one with: openssl rand -base64 32}"
-      GLUCAVA_GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://127.0.0.1:8091}/admin/
+      GLUCAVA_GATEWAY_PUBLIC_URL: ${GATEWAY_PUBLIC_URL:-http://127.0.0.1:8091}/strava
       TZ: ${TZ:-Europe/Vienna}
       GLUCAVA_ADMIN_EMAIL: you@example.com
       GLUCAVA_ADMIN_PASSWORD: change-me-to-a-long-password
@@ -28,7 +28,7 @@ services:
       - no-new-privileges:true
     pids_limit: 256
     mem_limit: 1g
-  # Holds the Strava session and does everything on Strava. Sign in at /admin.
+  # Holds the Strava session and does everything on Strava. It has its own web page.
   gateway:
     build:
       context: .
@@ -39,7 +39,7 @@ services:
     volumes:
       - gateway:/data
     environment:
-      GATEWAY_ADMIN_PASSWORD: "${GATEWAY_ADMIN_PASSWORD:?at least 12 characters}"
+      GATEWAY_ADMIN_PASSWORD: ${GATEWAY_ADMIN_PASSWORD:-} # empty: choose one in the browser on first run
       GATEWAY_WRITE_TOKEN: "${GATEWAY_WRITE_TOKEN:?generate one with: openssl rand -base64 32}"
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:-} # your reverse proxy, as IPs or CIDRs
       GLUCAVA_SECRET_KEY: ${GATEWAY_SECRET_KEY:-} # empty: a key file is created in /data

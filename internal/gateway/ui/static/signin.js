@@ -1,5 +1,3 @@
-// Copied from internal/web/static/remotebrowser.js, which goes away once
-// Glucava uses the gateway.
 // Remote sign-in browser: draws the server-side Chrome's screencast on a
 // canvas and sends pointer and key events back. Nothing typed is stored here.
 (function () {
@@ -16,7 +14,7 @@
   const ctx = canvas.getContext('2d');
   let es = null, lastMove = 0, gotFrame = false;
 
-  const send = (ev) => fetch('/admin/remote/input', {
+  const send = (ev) => fetch('/strava/browser/input', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ev),
   }).catch(() => {});
 
@@ -28,9 +26,9 @@
   const btn = (e) => (e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left');
 
   function ui(running, text) {
-    open.style.display = running ? 'none' : '';
-    close.style.display = running ? '' : 'none';
-    canvas.style.display = running ? 'block' : 'none';
+    open.hidden = running;
+    close.hidden = !running;
+    canvas.hidden = !running;
     status.textContent = text || '';
   }
 
@@ -43,7 +41,7 @@
   open.addEventListener('click', async () => {
     open.disabled = true;
     status.textContent = msgs.starting;
-    const r = await fetch('/admin/remote/start', { method: 'POST' }).catch(() => null);
+    const r = await fetch('/strava/browser/start', { method: 'POST' }).catch(() => null);
     open.disabled = false;
     if (!r || !r.ok) {
       const why = r ? (await r.text()).trim().slice(0, 300) : '';
@@ -53,7 +51,7 @@
     gotFrame = false;
     ui(true, msgs.waiting);
     canvas.focus();
-    es = new EventSource('/admin/remote/frames');
+    es = new EventSource('/strava/browser/frames');
     es.onmessage = (m) => {
       if (!gotFrame) { gotFrame = true; status.textContent = msgs.hint; }
       const img = new Image();
@@ -65,7 +63,7 @@
   });
 
   close.addEventListener('click', () => {
-    fetch('/admin/remote/stop', { method: 'POST' }).catch(() => {});
+    fetch('/strava/browser/stop', { method: 'POST' }).catch(() => {});
     end(msgs.closed);
   });
 

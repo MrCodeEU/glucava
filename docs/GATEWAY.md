@@ -1,30 +1,62 @@
-# Strava gateway
+# strava-gateway
 
-`strava-gateway` copies your Strava data through a signed-in browser into SQLite
-and serves it over an API shaped like Strava's v3. Glucava reaches
-Strava only through it.
+Your own Strava activities and streams over an API shaped like Strava's v3,
+without an API subscription. It signs in to Strava's website in a browser on
+your server, copies what you can see there into SQLite, and serves it. It works
+on its own; [Glucava](../README.md) is one client of it.
+
+It is an independent project, not affiliated with Strava. Automating the website
+may breach Strava's terms: use it at your own risk, for your own data only.
 
 ## Run
 
-Set `GATEWAY_ADMIN_PASSWORD` (12 characters or more) in `.env`, then:
+With Docker, from a checkout of this repository:
 
 ```sh
-make gateway                  # http://127.0.0.1:8091/admin to sign in to Strava
-make gateway-token            # read token, printed once
-make gateway-token WRITE=1    # token that may also change activities
-make gateway-sync DETAILS=50  # one sync now
+docker compose -f docker-compose.gateway.yml up -d      # or: make gateway-alone-up
+docker compose -f docker-compose.gateway.yml exec gateway cat /data/setup-code
 ```
 
-After 5 wrong passwords from one address, or 30 in total, `/admin` answers 429
-for up to 15 minutes. The total limit skips addresses that signed in within the
-last 24 hours. A restart clears everything. Behind a reverse proxy, set
-`GATEWAY_TRUSTED_PROXIES` to its address, or all clients count as one.
+Without Docker (needs Go and Chrome or Chromium): `make gateway`, then
+`make gateway-setup-code`.
 
-Instead of signing in at `/admin` you can import cookies with
-`make gateway-cookies FILE=cookies.json` (delete the file afterwards).
+Then open `http://127.0.0.1:8091`:
 
-In a container: `make gateway-up`. Create tokens inside it with
-`docker compose exec gateway strava-gateway token --dir /data`.
+1. Enter the setup code and choose a password.
+2. On **Strava**, open the sign-in browser and sign in, or import your cookies.
+3. On **Tokens**, create a token for each client.
+
+## Web page
+
+| Page | What it does |
+|---|---|
+| Overview | Session state, last and next sync, backfill progress, sync now |
+| Activities | The synced activities, each with route and stream charts |
+| Strava | Sign-in browser, cookie import, session test |
+| Tokens | Create and revoke read or write tokens, see when each was used |
+| API | Endpoints, `curl` examples, differences from Strava |
+| Settings | Sync rate, map background, password |
+
+Routes are drawn without a map. If you switch the background on under Settings,
+your browser loads tiles from OpenStreetMap, whose servers then see roughly
+where you train and the gateway's address.
+
+`GATEWAY_ADMIN_PASSWORD` (12 characters or more) sets the password from the
+environment instead. After 5 wrong passwords from one address, or 30 in total,
+sign-in is refused for up to 15 minutes. The total limit skips addresses that
+signed in within the last 24 hours. A restart clears both. Behind a reverse
+proxy, set `GATEWAY_TRUSTED_PROXIES` to its address, or all clients count as one.
+
+## Command line
+
+```sh
+make gateway-token [NAME=..]        # read token, printed once
+make gateway-token WRITE=1          # token that may also change activities
+make gateway-sync DETAILS=50        # one sync now
+make gateway-cookies FILE=c.json    # import cookies; delete the file afterwards
+```
+
+In a container, use `docker compose exec gateway strava-gateway token --dir /data`.
 
 Data lives in `--dir` (default `gateway_data`). Cookies are encrypted with
 `secret.key` in that directory, or `GLUCAVA_SECRET_KEY`. The server listens on
@@ -46,7 +78,8 @@ the built-in ones. `GATEWAY_USER_AGENT` overrides the browser's user agent.
 
 The first run lists the whole history. Activity pages and streams are then read
 `--details` at a time (default 10) every `--interval` (default 30m), newest
-first, with pauses in between, to stay gentle on your account. An activity's
+first, with pauses in between, to stay gentle on your account. Both can be changed
+under Settings, which then takes precedence over the flags. An activity's
 page is read once, so later kudos and comments are not picked up.
 
 ## Endpoints
