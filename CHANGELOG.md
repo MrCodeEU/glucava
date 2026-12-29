@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.10.2] - 2026-12-29
+
+### Fixed
+- The gateway stops at Strava's first "too many requests" answer and waits an hour or longer, doubling up to a day. Before, it went on asking and counted each refusal against the activity, which it then skipped after three.
+
 ## [0.10.1] - 2026-12-29
 
 ### Changed

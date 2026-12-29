@@ -91,6 +91,8 @@ func (w *Writer) Detail(ctx context.Context, stravaID string) (*Detail, error) {
 		switch {
 		case status == 401 || status == 403:
 			return ErrSessionExpired
+		case status == 429:
+			return fmt.Errorf("streams: %w", ErrRateLimited)
 		case status == 404 || status == 204: // no streams: a manual activity, say
 		case status != 200:
 			return fmt.Errorf("strava: streams answered %d", status)

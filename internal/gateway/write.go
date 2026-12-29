@@ -46,6 +46,8 @@ func writeFault(r *http.Request, err error) (int, any, error) {
 	switch {
 	case errors.Is(err, strava.ErrSessionExpired):
 		status = http.StatusServiceUnavailable
+	case errors.Is(err, strava.ErrRateLimited):
+		status = http.StatusTooManyRequests
 	case errors.Is(err, strava.ErrActivityNotFound):
 		status = http.StatusNotFound
 	}

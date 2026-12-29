@@ -29,6 +29,9 @@ import (
 // ErrSessionExpired means Strava redirected to the login page.
 var ErrSessionExpired = errors.New("strava: session expired")
 
+// ErrRateLimited means Strava answered 429: stop asking for a while.
+var ErrRateLimited = errors.New("strava: too many requests (429)")
+
 // ErrActivityNotFound means the edit page redirected away from the activity
 // instead of showing it.
 var ErrActivityNotFound = errors.New("strava: activity not found (it may have been deleted)")

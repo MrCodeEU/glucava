@@ -75,7 +75,8 @@ func (s *Syncer) Cycle(ctx context.Context) error {
 			return err
 		}
 		err := s.Activity(ctx, id)
-		if errors.Is(err, strava.ErrSessionExpired) || ctx.Err() != nil {
+		// Neither says anything about this activity, so it keeps its tries.
+		if errors.Is(err, strava.ErrSessionExpired) || errors.Is(err, strava.ErrRateLimited) || ctx.Err() != nil {
 			return err
 		}
 		if err != nil {
@@ -167,6 +168,7 @@ func (s *Syncer) log(ctx context.Context) error {
 // Run cycles until ctx ends; a value on kick starts the next cycle at once.
 // every is the default interval, which the stored settings override.
 func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struct{}) {
+	limited := 0 // runs in a row that Strava refused with 429
 	for {
 		s.setStatus(func(st *Status) { st.Running = true })
 		err := s.Cycle(ctx)
@@ -176,6 +178,12 @@ func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struc
 			slog.Error("sync", "err", err)
 		}
 		wait, _ := s.Store.SyncSettings(ctx, every, s.Details)
+		if errors.Is(err, strava.ErrRateLimited) {
+			limited++
+			wait = backoff(wait, limited)
+		} else {
+			limited = 0
+		}
 		s.setStatus(func(st *Status) {
 			st.Running, st.Last, st.Next, st.Err = false, time.Now(), time.Now().Add(wait), err
 		})
@@ -186,4 +194,14 @@ func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struc
 		case <-time.After(wait):
 		}
 	}
+}
+
+// backoff is how long to wait after the nth refused run in a row: an hour or
+// the interval, whichever is longer, doubling up to a day.
+func backoff(every time.Duration, n int) time.Duration {
+	wait := max(every, time.Hour)
+	for ; n > 1 && wait < 24*time.Hour; n-- {
+		wait *= 2
+	}
+	return min(wait, 24*time.Hour)
 }
