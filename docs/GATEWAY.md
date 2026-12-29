@@ -93,6 +93,10 @@ first, with pauses in between, to stay gentle on your account. Both can be chang
 under Settings, which then takes precedence over the flags. An activity's
 page is read once, so later kudos and comments are not picked up.
 
+When Strava answers "too many requests" (429), the sync stops and waits an hour
+or the interval, whichever is longer, doubling up to a day while it goes on.
+The API answers 429 too when a request needs Strava at that moment.
+
 ## Endpoints
 
 | Endpoint | Note |

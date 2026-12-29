@@ -60,6 +60,9 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(st.Err, strava.ErrSessionExpired):
 		session, sub = "Expired", "Sign in again"
 		problem = notice("error", g.Text("The Strava session has expired or is missing. "), A(Href("/strava"), g.Text("Sign in")))
+	case errors.Is(st.Err, strava.ErrRateLimited):
+		session, sub = "Stored", "Strava is limiting requests"
+		problem = notice("error", g.Text("Strava is limiting requests. Reading pauses until "+st.Next.Format("15:04")+"; nothing is lost."))
 	case st.Err != nil:
 		session, sub = "Stored", "The last sync failed"
 		problem = notice("error", g.Text("The last sync failed: "+st.Err.Error()))

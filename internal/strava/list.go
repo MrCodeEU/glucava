@@ -61,6 +61,8 @@ func (w *Writer) fetchActivitiesJSON(ctx context.Context, limit, page int) ([]by
 	switch {
 	case r.Type == "opaqueredirect", r.Status == 401, r.Status == 403:
 		return nil, ErrSessionExpired
+	case r.Status == 429:
+		return nil, fmt.Errorf("activity list: %w", ErrRateLimited)
 	case r.Status != 200:
 		return nil, fmt.Errorf("strava: activity list: HTTP %d", r.Status)
 	}

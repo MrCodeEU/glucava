@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -143,5 +144,33 @@ func TestSyncStopsOnExpiredSession(t *testing.T) {
 	s := &Syncer{Source: src, Store: store, Details: 2, Pause: func(context.Context) error { return nil }}
 	if err := s.Cycle(context.Background()); err == nil || len(src.details) != 1 {
 		t.Errorf("err %v, details %v", err, src.details)
+	}
+}
+
+// A rate limit ends the run at once and costs the activity none of its tries.
+func TestRateLimit(t *testing.T) {
+	ctx := context.Background()
+	store, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	src := &fake{ids: []int{3, 2, 1}, fail: fmt.Errorf("streams: %w", strava.ErrRateLimited)}
+	s := &Syncer{Source: src, Store: store, Details: 3, Pause: func(context.Context) error { return nil }}
+	for range maxFailures + 1 {
+		if err := s.Cycle(ctx); !errors.Is(err, strava.ErrRateLimited) {
+			t.Fatalf("cycle: %v", err)
+		}
+	}
+	if got := fmt.Sprint(src.details); got != "[3 3 3 3]" {
+		t.Errorf("details = %s", got)
+	}
+}
+
+func TestBackoff(t *testing.T) {
+	for n, want := range map[int]time.Duration{1: time.Hour, 2: 2 * time.Hour, 5: 16 * time.Hour, 6: 24 * time.Hour, 100: 24 * time.Hour} {
+		if got := backoff(30*time.Minute, n); got != want {
+			t.Errorf("backoff(%d) = %s, want %s", n, got, want)
+		}
 	}
 }
