@@ -14,77 +14,84 @@
    read them from JavaScript) follow the theme. Light is the default; dark comes
    from data-mode="dark" on <html> (theme.js) or, when the person never chose,
    from prefers-color-scheme. */
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url("/static/fonts/Barlow-400.woff2") format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500 700; font-display: swap; src: url("/static/fonts/Barlow-600.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 400 700; font-display: swap; src: url("/static/fonts/BarlowCondensed-700.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 800; font-display: swap; src: url("/static/fonts/BarlowCondensed-800.woff2") format("woff2"); }
+
 :root {
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #f1f3f6;
-  --ink: #14181f;
-  --ink-2: #566070;
-  --line: #e2e6ec;
-  --accent: #d63a40;
-  --accent-ink: #ffffff;
-  --ok: #15803d;
-  --warn: #b45309;
-  --bad: #dc2626;
-  --info: #2563eb;
-  --below: #dc2626;
-  --inrange: #1f9d55;
-  --above: #d97706;
-  --vlow: #991b1b;
-  --vhigh: #c2410c;
-  --band: rgba(31, 157, 85, 0.12);
-  --span: rgba(37, 99, 235, 0.1);
-  --radius: 12px;
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.07);
-  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --bg: #eaf0e6;
+  --surface: #f8fbf6;
+  --surface-2: #dde7da;
+  --ink: #14231d;
+  --ink-2: #445c4c;
+  --line: #c3d3c1;
+  --accent: #14231d;
+  --accent-ink: #f1f6ee;
+  --ok: #12663a;
+  --warn: #7d4a00;
+  --bad: #ab1038;
+  --info: #0a5684;
+  --below: #ab1038;
+  --inrange: #12663a;
+  --above: #9a5b00;
+  --vlow: #6e0a24;
+  --vhigh: #8f3d00;
+  --band: rgba(18, 102, 58, 0.12);
+  --span: rgba(10, 86, 132, 0.12);
+  --shadow: none;
+  --night: #0a120f;
+  --radius: 4px;
+  --font: Barlow, system-ui, sans-serif;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: light;
 }
 :root[data-mode="dark"] {
-  --bg: #0d1014;
-  --surface: #161a20;
-  --surface-2: #1d2229;
-  --ink: #e8eaed;
-  --ink-2: #9ba5b3;
-  --line: #2a313b;
-  --accent: #f0595e;
-  --accent-ink: #1c0c0d;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --bad: #f87171;
-  --info: #60a5fa;
-  --below: #f87171;
-  --inrange: #34c76e;
-  --above: #f5a524;
-  --vlow: #ef4444;
-  --vhigh: #fb923c;
-  --band: rgba(52, 199, 110, 0.14);
-  --span: rgba(96, 165, 250, 0.14);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --bg: #14231d;
+  --surface: #192b24;
+  --surface-2: #22392f;
+  --ink: #f1f6ee;
+  --ink-2: #a9beb0;
+  --line: #2f4a3e;
+  --accent: #f1f6ee;
+  --accent-ink: #14231d;
+  --ok: #8ee6a8;
+  --warn: #ffc145;
+  --bad: #ff8095;
+  --info: #8fd0ff;
+  --below: #ff6b81;
+  --inrange: #8ee6a8;
+  --above: #ffc145;
+  --vlow: #ff3d5c;
+  --vhigh: #ff9a3d;
+  --band: rgba(142, 230, 168, 0.14);
+  --span: rgba(143, 208, 255, 0.14);
+  --shadow: none;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-mode="light"]) {
-    --bg: #0d1014;
-    --surface: #161a20;
-    --surface-2: #1d2229;
-    --ink: #e8eaed;
-    --ink-2: #9ba5b3;
-    --line: #2a313b;
-    --accent: #f0595e;
-    --accent-ink: #1c0c0d;
-    --ok: #4ade80;
-    --warn: #fbbf24;
-    --bad: #f87171;
-    --info: #60a5fa;
-    --below: #f87171;
-    --inrange: #34c76e;
-    --above: #f5a524;
-    --vlow: #ef4444;
-    --vhigh: #fb923c;
-    --band: rgba(52, 199, 110, 0.14);
-    --span: rgba(96, 165, 250, 0.14);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+    --bg: #14231d;
+    --surface: #192b24;
+    --surface-2: #22392f;
+    --ink: #f1f6ee;
+    --ink-2: #a9beb0;
+    --line: #2f4a3e;
+    --accent: #f1f6ee;
+    --accent-ink: #14231d;
+    --ok: #8ee6a8;
+    --warn: #ffc145;
+    --bad: #ff8095;
+    --info: #8fd0ff;
+    --below: #ff6b81;
+    --inrange: #8ee6a8;
+    --above: #ffc145;
+    --vlow: #ff3d5c;
+    --vhigh: #ff9a3d;
+    --band: rgba(142, 230, 168, 0.14);
+    --span: rgba(143, 208, 255, 0.14);
+    --shadow: none;
     color-scheme: dark;
   }
 }
@@ -109,6 +116,8 @@
   --color-band: var(--band);
   --color-span: var(--span);
   --font-sans: var(--font);
+  --font-display: var(--display);
+  --color-night: var(--night);
   --font-mono: var(--mono);
   --radius-card: var(--radius);
   --shadow-card: var(--shadow);
@@ -142,22 +151,25 @@
     text-decoration: underline;
   }
   h1 {
-    font-size: 1.5rem;
-    line-height: 1.25;
-    font-weight: 700;
-    letter-spacing: -0.015em;
+    font-family: var(--display);
+    font-size: 2.5rem;
+    line-height: 1.05;
+    font-weight: 800;
+    
     margin: 0 0 0.25rem;
   }
   h2 {
-    font-size: 1.0625rem;
-    line-height: 1.3;
-    font-weight: 650;
-    letter-spacing: -0.005em;
+    font-family: var(--display);
+    font-size: 1.6rem;
+    line-height: 1.1;
+    font-weight: 700;
+    
     margin: 0 0 0.75rem;
   }
   h3 {
-    font-size: 0.9375rem;
-    font-weight: 650;
+    font-family: var(--display);
+    font-size: 1.2rem;
+    font-weight: 700;
     margin: 0 0 0.35rem;
   }
   p {
@@ -245,10 +257,10 @@
     letter-spacing: 0.05em;
   }
   [data-tile] .value {
-    font-size: 1.85rem;
+    font-family: var(--display);
+    font-size: 2.75rem;
     font-weight: 700;
     line-height: 1.2;
-    letter-spacing: -0.02em;
     margin-top: 0.125rem;
   }
   [data-tile] .sub {
@@ -663,4 +675,37 @@
     break-inside: avoid;
     box-shadow: none;
   }
+}
+
+/* ---- the shell: the bar is night in both themes ------------------------------ */
+[data-component="nav"] {
+  --surface: #0a120f;
+  --surface-2: #1d3128;
+  --ink: #f1f6ee;
+  --ink-2: #a9beb0;
+  --line: #2f4a3e;
+  --accent: #f1f6ee;
+  --accent-ink: #14231d;
+  background: var(--night);
+  color: var(--ink);
+}
+[data-component="menu"] summary,
+[data-component="nav"] a {
+  font-family: var(--display);
+}
+
+/* ---- labels over a landscape (internal/look) --------------------------------- */
+.scene {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+.scene-mark {
+  position: absolute;
+  white-space: nowrap;
+  background: #0a120f;
+  border-radius: 3px;
+  padding: 0.0625rem 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
 }

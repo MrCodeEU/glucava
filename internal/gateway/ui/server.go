@@ -20,6 +20,7 @@ import (
 
 	"github.com/MrCodeEU/glucava/internal/clientip"
 	"github.com/MrCodeEU/glucava/internal/gateway"
+	"github.com/MrCodeEU/glucava/internal/look"
 	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
@@ -101,6 +102,7 @@ func New(c Config) (http.Handler, error) {
 	mux := http.NewServeMux()
 	static, _ := fs.Sub(staticFS, "static")
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.Handle("GET /static/fonts/", look.Fonts())
 	mux.HandleFunc("GET /setup", s.setupPage)
 	mux.HandleFunc("POST /setup", s.setup)
 	mux.HandleFunc("GET /login", s.loginPage)
