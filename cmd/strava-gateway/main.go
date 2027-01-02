@@ -216,7 +216,7 @@ func command() *cobra.Command {
 				return err
 			}
 			mux.Handle("/", web)
-			srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+			srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
 			go syncer.Run(ctx, every, kick)
 			go func() {
 				<-ctx.Done()

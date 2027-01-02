@@ -4,8 +4,17 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
+
+// Nobody can grow the log with a long line.
+func TestLogClip(t *testing.T) {
+	if got := clip(strings.Repeat("ä", maxLogText)); len(got) > maxLogText+len("…") || !utf8.ValidString(got) {
+		t.Errorf("clipped to %d bytes", len(got))
+	}
+}
 
 func TestLogHandler(t *testing.T) {
 	store, err := Open(t.TempDir())

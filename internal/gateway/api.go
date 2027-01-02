@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,6 +17,10 @@ type api struct {
 	Options
 	store *Store
 	now   func() time.Time
+
+	mu           sync.Mutex // guards the two below
+	denied       int        // refused requests not yet logged
+	deniedLogged time.Time
 }
 
 // Options are what the API needs beyond the store. Without a Writer and a
@@ -94,7 +99,7 @@ func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.Ha
 		ok, err := a.allowed(r.Context(), token, write)
 		if err == nil && !ok {
 			reply(w, http.StatusUnauthorized, fault("Authorization Error"))
-			done(http.StatusUnauthorized)
+			a.refused()
 			return
 		}
 		var status int
@@ -110,6 +115,19 @@ func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.Ha
 		reply(w, status, body)
 		done(status)
 	}
+}
+
+// refused logs requests without a valid token at most once a minute, with their
+// number. Anyone can send them, and they must not push the rest out of the log.
+func (a *api) refused() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.denied++
+	if time.Since(a.deniedLogged) < time.Minute {
+		return
+	}
+	slog.Warn("api requests without a valid token", "count", a.denied)
+	a.denied, a.deniedLogged = 0, time.Now()
 }
 
 func notFound() (int, any, error) { return http.StatusNotFound, fault("Record Not Found"), nil }

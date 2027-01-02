@@ -12,8 +12,19 @@ import (
 // The log is kept in the database so that the web page can show it, also after
 // the container has been replaced.
 
-// maxLogs is how many lines are kept.
-const maxLogs = 5000
+// maxLogs is how many lines are kept, maxLogText how long each part of one may
+// be: together they bound the space the log takes.
+const (
+	maxLogs    = 5000
+	maxLogText = 2048
+)
+
+func clip(s string) string {
+	if len(s) <= maxLogText {
+		return s
+	}
+	return strings.ToValidUTF8(s[:maxLogText], "") + "…"
+}
 
 // LogEntry is one stored log line.
 type LogEntry struct {
@@ -109,7 +120,7 @@ func (h *LogHandler) Handle(ctx context.Context, r slog.Record) error {
 		appendAttr(&b, h.prefix, a)
 		return true
 	})
-	e := LogEntry{Time: r.Time, Level: r.Level, Message: r.Message, Attrs: strings.TrimSpace(b.String())}
+	e := LogEntry{Time: r.Time, Level: r.Level, Message: clip(r.Message), Attrs: clip(strings.TrimSpace(b.String()))}
 	h.queue.mu.RLock()
 	if h.queue.open {
 		select {
