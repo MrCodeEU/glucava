@@ -34,6 +34,13 @@ CREATE TABLE IF NOT EXISTS streams (
 	activity_id INTEGER PRIMARY KEY REFERENCES activities (id) ON DELETE CASCADE,
 	data BLOB NOT NULL           -- gzipped JSON object: type -> array
 );
+CREATE TABLE IF NOT EXISTS logs (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	at INTEGER NOT NULL,         -- unix milliseconds
+	level INTEGER NOT NULL,
+	message TEXT NOT NULL,
+	attrs TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (
 	id INTEGER PRIMARY KEY,

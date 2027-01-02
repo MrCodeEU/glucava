@@ -26,10 +26,12 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 func TestRenderFormatsNeutralArgsForTheLocale(t *testing.T) {
 	args := Decode(Encode(map[string]any{"age_min": 125, "last_at": "2026-09-30T05:00:00Z"}))
 	utc := time.UTC
-	if got := Render(en, utc, KeyGap, args, "x"); got != "No glucose reading for 2h 05m (the last one was at Wed 30 Sep, 05:00)." {
+	// The translator adds the year once this date is no longer in the current one.
+	at := time.Date(2026, 9, 30, 5, 0, 0, 0, utc)
+	if got := Render(en, utc, KeyGap, args, "x"); got != "No glucose reading for 2h 05m (the last one was at "+en.When(at, utc, time.Now())+")." {
 		t.Errorf("en = %q", got)
 	}
-	if got := Render(de, utc, KeyGap, args, "x"); got != "Seit 2 h 05 min kein Glukosewert (der letzte war am Mi, 30. Sep, 05:00)." {
+	if got := Render(de, utc, KeyGap, args, "x"); got != "Seit 2 h 05 min kein Glukosewert (der letzte war am "+de.When(at, utc, time.Now())+")." {
 		t.Errorf("de = %q", got)
 	}
 	vienna, _ := time.LoadLocation("Europe/Vienna")

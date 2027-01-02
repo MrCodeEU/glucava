@@ -124,6 +124,7 @@ func New(c Config) (http.Handler, error) {
 		"GET /activities":             s.activities,
 		"GET /activities/{id}":        s.activity,
 		"POST /activities/{id}/fetch": s.activityFetch,
+		"GET /log":                    s.logPage,
 		"GET /api":                    s.apiPage,
 		"GET /settings":               s.settingsPage,
 		"POST /settings/sync":         s.settingsSync,

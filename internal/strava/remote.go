@@ -78,20 +78,16 @@ type RemoteSession struct {
 func (w *Writer) StartRemote(ctx context.Context, ttl time.Duration) (*RemoteSession, error) {
 	// A poll or write holds the lock for the length of its run; wait a
 	// little for it instead of failing the click.
-	for deadline := time.Now().Add(remoteLockWait); !w.mu.TryLock(); {
-		if time.Now().After(deadline) {
-			return nil, ErrRemoteBusy
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(250 * time.Millisecond):
-		}
+	unlock, err := w.lock(ctx, remoteLockWait)
+	if errors.Is(err, ErrBusy) {
+		return nil, ErrRemoteBusy
+	}
+	if err != nil {
+		return nil, err
 	}
 	// The session outlives the request that opened it, so it takes ctx's
 	// values only, not its cancellation.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ttl)
-	unlock := func() { w.mu.Unlock() }
 
 	bctx, closeBrowser, err := w.launch(rctx, remoteOptions())
 	if err != nil {

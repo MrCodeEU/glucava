@@ -158,6 +158,16 @@ func command() *cobra.Command {
 				return errors.New("--interval must be at least 1m")
 			}
 			ctx := cmd.Context()
+			level := slog.LevelInfo
+			if v := os.Getenv("GATEWAY_LOG_LEVEL"); v != "" {
+				if err := level.UnmarshalText([]byte(v)); err != nil {
+					return fmt.Errorf("GATEWAY_LOG_LEVEL: %w", err)
+				}
+			}
+			logs := gateway.NewLogHandler(a.store, slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+			defer logs.Close()
+			slog.SetDefault(slog.New(logs))
+			slog.Info("starting", "version", buildID, "interval", every, "details", details)
 			w, err := a.writer()
 			if err != nil {
 				return err
@@ -206,7 +216,7 @@ func command() *cobra.Command {
 				return err
 			}
 			mux.Handle("/", web)
-			srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+			srv := &http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
 			go syncer.Run(ctx, every, kick)
 			go func() {
 				<-ctx.Done()

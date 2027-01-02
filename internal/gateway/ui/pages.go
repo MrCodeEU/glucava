@@ -77,7 +77,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		syncValue, syncSub = st.Last.Format("15:04"), st.Last.Format("2006-01-02")+", next at "+st.Next.Format("15:04")
 	}
 	if st.Running {
-		syncValue, syncSub = "Running", "Reading from Strava"
+		syncValue, syncSub = "Running", st.Step+", started "+st.Since.Format("15:04")
 	}
 	progress := 0
 	if counts.Activities > 0 {

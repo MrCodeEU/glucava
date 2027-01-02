@@ -41,6 +41,8 @@ type Syncer struct {
 // Status is what the background sync last did.
 type Status struct {
 	Running bool
+	Since   time.Time // start of the run in progress
+	Step    string    // what it is doing right now
 	Last    time.Time // end of the last run; zero before the first
 	Next    time.Time
 	Err     error // of the last run
@@ -62,6 +64,7 @@ func (s *Syncer) setStatus(change func(*Status)) {
 // Cycle reads the training log, then the detail of a few activities. The first
 // run walks the whole log; later runs stop at the first page with nothing new.
 func (s *Syncer) Cycle(ctx context.Context) error {
+	s.step("Reading the activity list")
 	if err := s.log(ctx); err != nil {
 		return fmt.Errorf("activity list: %w", err)
 	}
@@ -70,24 +73,36 @@ func (s *Syncer) Cycle(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
+	read, failed := 0, 0
+	for i, id := range ids {
+		s.step(fmt.Sprintf("Reading activity %d of %d", i+1, len(ids)))
 		if err := s.Pause(ctx); err != nil {
 			return err
 		}
+		start := time.Now()
 		err := s.Activity(ctx, id)
 		// Neither says anything about this activity, so it keeps its tries.
 		if errors.Is(err, strava.ErrSessionExpired) || errors.Is(err, strava.ErrRateLimited) || ctx.Err() != nil {
 			return err
 		}
 		if err != nil {
-			slog.Warn("read activity", "activity", id, "err", err)
+			slog.Warn("could not read activity", "activity", id, "took", since(start), "err", err)
+			failed++
 			if err := s.Store.Fail(ctx, id); err != nil {
 				return err
 			}
+			continue
 		}
+		read++
+		slog.Info("activity read", "activity", id, "took", since(start))
 	}
+	slog.Info("activity pages done", "read", read, "failed", failed)
 	return nil
 }
+
+func (s *Syncer) step(what string) { s.setStatus(func(st *Status) { st.Step = what }) }
+
+func since(t time.Time) time.Duration { return time.Since(t).Round(time.Millisecond) }
 
 // Activity reads one activity's page and streams and stores them.
 func (s *Syncer) Activity(ctx context.Context, id int64) error {
@@ -139,7 +154,8 @@ func (s *Syncer) log(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	seen := 0
+	seen, added := 0, 0
+	defer func() { slog.Info("activity list read", "entries", seen, "new", added, "full", !backfilled) }()
 	for page := 1; page <= maxPages; page++ {
 		if page > 1 {
 			if err := s.Pause(ctx); err != nil {
@@ -155,6 +171,7 @@ func (s *Syncer) log(ctx context.Context) error {
 			return err
 		}
 		seen += len(models)
+		added += fresh
 		if len(models) == 0 || (total > 0 && seen >= total) {
 			break
 		}
@@ -169,8 +186,11 @@ func (s *Syncer) log(ctx context.Context) error {
 // every is the default interval, which the stored settings override.
 func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struct{}) {
 	limited := 0 // runs in a row that Strava refused with 429
+	reason := "start"
 	for {
-		s.setStatus(func(st *Status) { st.Running = true })
+		start := time.Now()
+		s.setStatus(func(st *Status) { st.Running, st.Since = true, start })
+		slog.Info("sync started", "reason", reason)
 		err := s.Cycle(ctx)
 		if errors.Is(err, strava.ErrSessionExpired) {
 			slog.Error("sync: the Strava session expired; sign in again")
@@ -185,13 +205,17 @@ func (s *Syncer) Run(ctx context.Context, every time.Duration, kick <-chan struc
 			limited = 0
 		}
 		s.setStatus(func(st *Status) {
-			st.Running, st.Last, st.Next, st.Err = false, time.Now(), time.Now().Add(wait), err
+			st.Running, st.Step, st.Last, st.Next, st.Err = false, "", time.Now(), time.Now().Add(wait), err
 		})
+		slog.Info("sync finished", "took", since(start), "ok", err == nil,
+			"next", time.Now().Add(wait).Format("2006-01-02 15:04"))
 		select {
 		case <-ctx.Done():
 			return
 		case <-kick:
+			reason = "requested"
 		case <-time.After(wait):
+			reason = "timer"
 		}
 	}
 }

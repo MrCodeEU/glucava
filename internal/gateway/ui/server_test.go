@@ -94,7 +94,7 @@ func (s *site) setup() {
 func TestFirstRun(t *testing.T) {
 	done := false
 	s := newSite(t, func(c *Config) { c.SetupDone = func() { done = true } })
-	for _, path := range []string{"/", "/tokens", "/strava", "/activities", "/settings", "/api", "/login"} {
+	for _, path := range []string{"/", "/tokens", "/strava", "/activities", "/settings", "/api", "/log", "/login"} {
 		if _, at, _ := s.do("GET", path, nil); at != "/setup" {
 			t.Errorf("GET %s before setup ended at %s", path, at)
 		}
@@ -232,7 +232,7 @@ func TestPagesRender(t *testing.T) {
 	s := newSite(t, nil)
 	s.setup()
 	double := regexp.MustCompile(`<[a-z]+[^>]*\sclass="[^"]*"[^>]*\sclass="`)
-	for _, path := range []string{"/", "/activities", "/strava", "/tokens", "/api", "/settings"} {
+	for _, path := range []string{"/", "/activities", "/strava", "/tokens", "/api", "/log", "/settings"} {
 		code, at, body := s.do("GET", path, nil)
 		if code != http.StatusOK || at != path {
 			t.Errorf("GET %s: %d at %s", path, code, at)

@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -16,6 +18,10 @@ type api struct {
 	Options
 	store *Store
 	now   func() time.Time
+
+	mu           sync.Mutex // guards the two below
+	denied       int        // refused requests not yet logged
+	deniedLogged time.Time
 }
 
 // Options are what the API needs beyond the store. Without a Writer and a
@@ -80,24 +86,59 @@ func (a *api) allowed(ctx context.Context, token string, write bool) (bool, erro
 
 func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		// Paths carry ids only; the token is in a header and never logged.
+		done := func(status int) {
+			level := slog.LevelInfo
+			if status >= http.StatusBadRequest {
+				level = slog.LevelWarn
+			}
+			slog.Log(r.Context(), level, "api request", "method", r.Method, "path", r.URL.Path,
+				"status", status, "took", since(start))
+		}
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		ok, err := a.allowed(r.Context(), token, write)
-		if err == nil && !ok {
+		// Until the token is accepted, the caller is anybody: one line a minute.
+		switch {
+		case errors.Is(err, context.Canceled):
+			reply(w, http.StatusInternalServerError, fault("Internal Error"))
+			return
+		case err != nil:
+			reply(w, http.StatusInternalServerError, fault("Internal Error"))
+			a.refused(err)
+			return
+		case !ok:
 			reply(w, http.StatusUnauthorized, fault("Authorization Error"))
+			a.refused(nil)
 			return
 		}
-		var status int
-		var body any
-		if err == nil {
-			r.Body = http.MaxBytesReader(w, r.Body, maxPhoto)
-			status, body, err = h(r)
-		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxPhoto)
+		status, body, err := h(r)
 		if err != nil {
 			slog.Error("api", "path", r.URL.Path, "err", err)
 			status, body = http.StatusInternalServerError, fault("Internal Error")
 		}
 		reply(w, status, body)
+		done(status)
 	}
+}
+
+// refused logs requests that did not get past the token check at most once a
+// minute, with their number. Anyone can send them, and they must not push the
+// rest out of the log. err is why the check itself failed, if it did.
+func (a *api) refused(err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.denied++
+	if time.Since(a.deniedLogged) < time.Minute {
+		return
+	}
+	if err != nil {
+		slog.Error("api: could not check a token", "count", a.denied, "err", err)
+	} else {
+		slog.Warn("api requests without a valid token", "count", a.denied)
+	}
+	a.denied, a.deniedLogged = 0, time.Now()
 }
 
 func notFound() (int, any, error) { return http.StatusNotFound, fault("Record Not Found"), nil }

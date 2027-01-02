@@ -109,7 +109,10 @@ func TestDispatcherUsesInstallationLanguageAndEventKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := ch.sent[0]
-	if got.Title != "Keine Glukosewerte" || got.Body != "Seit 2 h 05 min kein Glukosewert (der letzte war am Mi, 30. Sep, 05:00)." {
+	// The translator adds the year once this date is no longer in the current one.
+	at := time.Date(2026, 9, 30, 5, 0, 0, 0, time.UTC)
+	when := func(lang string) string { return i18n.Default().Match("", lang).When(at, time.UTC, time.Now()) }
+	if got.Title != "Keine Glukosewerte" || got.Body != "Seit 2 h 05 min kein Glukosewert (der letzte war am "+when("de")+")." {
 		t.Errorf("german message = %q / %q", got.Title, got.Body)
 	}
 	noKeyLeak(t, "body", got.Body)
@@ -124,7 +127,7 @@ func TestDispatcherUsesInstallationLanguageAndEventKeys(t *testing.T) {
 	if err := d2.Flush(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if ch.sent[0].Title != "No glucose readings" || ch.sent[0].Body != "No glucose reading for 2h 05m (the last one was at Wed 30 Sep, 05:00)." {
+	if ch.sent[0].Title != "No glucose readings" || ch.sent[0].Body != "No glucose reading for 2h 05m (the last one was at "+when("en")+")." {
 		t.Errorf("english message = %q / %q", ch.sent[0].Title, ch.sent[0].Body)
 	}
 }
