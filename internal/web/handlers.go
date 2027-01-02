@@ -85,13 +85,23 @@ func (s *Server) dashData(ctx context.Context) (DashData, error) {
 	return d, nil
 }
 
+func (s *Server) activities(w http.ResponseWriter, r *http.Request) {
+	d, err := s.dashData(r.Context())
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	s.html(w, http.StatusOK, ActivitiesPage(s.page(r, s.tr(r).T("nav.activities"), "activities"), d))
+}
+
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	d, err := s.dashData(r.Context())
 	if err != nil {
 		s.serverError(w, err)
 		return
 	}
-	s.html(w, http.StatusOK, DashboardPage(s.page(r, s.tr(r).T("nav.activities"), "dashboard"), d))
+	s.latestData(r.Context(), &d)
+	s.html(w, http.StatusOK, DashboardPage(s.page(r, s.tr(r).T("nav.latest"), "dashboard"), d))
 }
 
 func (s *Server) activityData(ctx context.Context, id string) (*ActivityData, error) {
@@ -174,7 +184,7 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.html(w, http.StatusOK, ActivityPage(s.page(r, s.tr(r).T("page.activity"), "dashboard"), *d))
+	s.html(w, http.StatusOK, ActivityPage(s.page(r, s.tr(r).T("page.activity"), "activities"), *d))
 }
 
 func (s *Server) stravaPage(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +295,18 @@ func (s *Server) streamLive(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		s.latestData(r.Context(), &d)
 		return sse.PatchElements(renderString(LiveDashT(s.tr(r), d)))
+	})
+}
+
+func (s *Server) streamActivities(w http.ResponseWriter, r *http.Request) {
+	s.stream(w, r, func(sse *datastar.ServerSentEventGenerator) error {
+		d, err := s.dashData(r.Context())
+		if err != nil {
+			return err
+		}
+		return sse.PatchElements(renderString(ActivityListT(s.tr(r), d)))
 	})
 }
 

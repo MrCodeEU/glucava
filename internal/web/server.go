@@ -129,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 
 	page := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth(h)) }
 	page("GET /{$}", s.dashboard)
+	page("GET /activities", s.activities)
 	page("GET /activity/{id}", s.activity)
 	page("GET /chart/{name}", s.chartImage)
 	page("GET /preview/description.txt", s.descriptionPreview)
@@ -140,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 	page("GET /logs", s.logsPage)
 	page("GET /stream/logs", s.streamLogs)
 	page("GET /stream/live", s.streamLive)
+	page("GET /stream/activities", s.streamActivities)
 	page("GET /stream/activity/{id}", s.streamActivity)
 
 	if s.chartsDemoEnabled() {
@@ -176,7 +178,7 @@ func (s *Server) Handler() http.Handler {
 // Routes lists the PocketBase route patterns that forward to Handler. PocketBase
 // keeps /api, /_ and /health for itself, so the UI claims only its own paths.
 var Routes = []string{
-	"/{$}", "/login", "/logout", "/activity/{id}", "/strava", "/stats", "/settings", "/tokens", "/events", "/logs",
+	"/{$}", "/activities", "/login", "/logout", "/activity/{id}", "/strava", "/stats", "/settings", "/tokens", "/events", "/logs",
 	"/ui/charts", "/ui/charts/refresh", "/chart/{path...}", "/preview/description.txt", "/stream/{path...}", "/actions/{path...}", "/export/{path...}", "/static/{path...}",
 	"/manifest.webmanifest", "/sw.js",
 }

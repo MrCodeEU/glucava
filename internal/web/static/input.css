@@ -258,7 +258,7 @@
   }
   [data-tile] .value {
     font-family: var(--display);
-    font-size: 2.75rem;
+    font-size: 2.25rem;
     font-weight: 700;
     line-height: 1.2;
     margin-top: 0.125rem;

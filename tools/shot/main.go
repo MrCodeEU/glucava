@@ -24,7 +24,7 @@ import (
 // defaultPaths covers every page: dashboard, two activities, every Overview
 // range (presets, compare, a custom range and a rejected one), and the
 // settings/ops pages. {today-N} in a path is the date N days ago.
-const defaultPaths = "/,/activity/140100,/activity/140098,/stats?range=7d,/stats?range=14d,/stats?range=30d,/stats?range=90d,/stats?range=all," +
+const defaultPaths = "/,/activities,/activity/140100,/activity/140098,/stats?range=7d,/stats?range=14d,/stats?range=30d,/stats?range=90d,/stats?range=all," +
 	"/stats?range=30d&compare=prev,/stats?from={today-20}&to={today-6},/stats?from=2001-01-01&to=2000-01-01," +
 	"/strava,/settings,/tokens,/events,/logs"
 
