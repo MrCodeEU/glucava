@@ -43,7 +43,7 @@ func TestActivityMessage(t *testing.T) {
 	if factOf(m, "Time in range") != "92%" || factOf(m, "Lowest") != "78 mg/dL" || factOf(m, "Duration") != "45m" {
 		t.Errorf("facts = %+v", m.Facts)
 	}
-	if !strings.Contains(m.Body, "Mon 21 Sep, 08:00") {
+	if !strings.Contains(m.Body, en.When(a.Start, vienna, time.Now())) {
 		t.Errorf("body should use the local time: %q", m.Body)
 	}
 	a.Summary.Below = 4

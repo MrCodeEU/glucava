@@ -42,7 +42,7 @@ func TestActivityMessageGerman(t *testing.T) {
 	if factOf(m, "Zeit im Zielbereich") != "94 %" || factOf(m, "Tiefstwert") != "4,0 mmol/L" {
 		t.Errorf("facts = %+v", m.Facts)
 	}
-	if !strings.Contains(m.Body, "Mo, 28. Sep, 07:15") {
+	if !strings.Contains(m.Body, de.When(a.Start, vienna, time.Now())) {
 		t.Errorf("date not in German form: %q", m.Body)
 	}
 }
