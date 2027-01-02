@@ -160,7 +160,7 @@ func run(out string) error {
 		_, e := chromedp.Call(browser, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
 			Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: theme}}})
 		step(nil, e)
-		for name, path := range map[string]string{"activity": "/activities/1000", "activities": "/activities"} {
+		for name, path := range map[string]string{"overview": "/", "activity": "/activities/1000", "activities": "/activities"} {
 			height := int64(1180)
 			if name == "activities" {
 				height = 730

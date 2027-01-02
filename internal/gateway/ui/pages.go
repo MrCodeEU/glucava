@@ -14,6 +14,7 @@ import (
 	. "maragu.dev/gomponents/html"
 
 	"github.com/MrCodeEU/glucava/internal/gateway"
+	"github.com/MrCodeEU/glucava/internal/look"
 	"github.com/MrCodeEU/glucava/internal/strava"
 )
 
@@ -91,9 +92,26 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		eta = strconv.Itoa(left) + " still to read, " + roughly(every*time.Duration((left+per-1)/per)) + " at the current rate."
 	}
 
-	render(w, http.StatusOK, s.page("Overview", "/", flash(r),
-		pageHead("Overview", "What the gateway has read from your Strava account.", post("/sync", "primary", "Sync now")),
+	link := look.Part{Name: "Strava", Word: "signed in", State: look.Working}
+	switch {
+	case session == "Expired":
+		link.Word, link.State = "sign in again", look.Down
+	case errors.Is(st.Err, strava.ErrRateLimited):
+		link.Word, link.State = "limiting requests", look.Waiting
+	case session != "Signed in" && session != "Stored":
+		link.Word, link.State = "not signed in", look.Down
+	}
+	states, err := s.Store.Marks(ctx)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+
+	render(w, http.StatusOK, s.page("Latest", "/", flash(r),
+		pageHead("Latest", "What the gateway has read from your Strava account.", post("/sync", "primary", "Sync now")),
+		s.chain(ctx, link, st.Err != nil && link.State == look.Working, st.Running),
 		problem,
+		s.latestActivity(ctx),
 		grid(
 			tile("Strava session", session, sub),
 			tile("Last sync", syncValue, syncSub),
@@ -101,13 +119,14 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 			tile("Read in detail", strconv.Itoa(progress)+"%", strconv.Itoa(counts.Detailed)+" with streams"),
 		),
 		card(H2(g.Text("Backfill")),
-			Progress(Value(strconv.Itoa(counts.Detailed)), Max(strconv.Itoa(max(counts.Activities, 1))), Class("progress"), g.Attr("aria-label", "Activities read in detail")),
+			marks(states),
 			P(Class("muted"), g.Text(eta+" Change the rate under Settings.")),
 			g.If(counts.Failed > 0, g.Group([]g.Node{
 				notice("warning", g.Text(strconv.Itoa(counts.Failed)+" activities could not be read after several tries.")),
 				post("/sync/retry", "", "Try them again"),
 			})),
 		),
+		s.recentLines(ctx),
 	))
 }
 
