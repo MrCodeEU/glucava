@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -97,17 +98,22 @@ func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.Ha
 		}
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		ok, err := a.allowed(r.Context(), token, write)
-		if err == nil && !ok {
+		// Until the token is accepted, the caller is anybody: one line a minute.
+		switch {
+		case errors.Is(err, context.Canceled):
+			reply(w, http.StatusInternalServerError, fault("Internal Error"))
+			return
+		case err != nil:
+			reply(w, http.StatusInternalServerError, fault("Internal Error"))
+			a.refused(err)
+			return
+		case !ok:
 			reply(w, http.StatusUnauthorized, fault("Authorization Error"))
-			a.refused()
+			a.refused(nil)
 			return
 		}
-		var status int
-		var body any
-		if err == nil {
-			r.Body = http.MaxBytesReader(w, r.Body, maxPhoto)
-			status, body, err = h(r)
-		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxPhoto)
+		status, body, err := h(r)
 		if err != nil {
 			slog.Error("api", "path", r.URL.Path, "err", err)
 			status, body = http.StatusInternalServerError, fault("Internal Error")
@@ -117,16 +123,21 @@ func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.Ha
 	}
 }
 
-// refused logs requests without a valid token at most once a minute, with their
-// number. Anyone can send them, and they must not push the rest out of the log.
-func (a *api) refused() {
+// refused logs requests that did not get past the token check at most once a
+// minute, with their number. Anyone can send them, and they must not push the
+// rest out of the log. err is why the check itself failed, if it did.
+func (a *api) refused(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.denied++
 	if time.Since(a.deniedLogged) < time.Minute {
 		return
 	}
-	slog.Warn("api requests without a valid token", "count", a.denied)
+	if err != nil {
+		slog.Error("api: could not check a token", "count", a.denied, "err", err)
+	} else {
+		slog.Warn("api requests without a valid token", "count", a.denied)
+	}
 	a.denied, a.deniedLogged = 0, time.Now()
 }
 
