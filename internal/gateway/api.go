@@ -80,10 +80,21 @@ func (a *api) allowed(ctx context.Context, token string, write bool) (bool, erro
 
 func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		// Paths carry ids only; the token is in a header and never logged.
+		done := func(status int) {
+			level := slog.LevelInfo
+			if status >= http.StatusBadRequest {
+				level = slog.LevelWarn
+			}
+			slog.Log(r.Context(), level, "api request", "method", r.Method, "path", r.URL.Path,
+				"status", status, "took", since(start))
+		}
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		ok, err := a.allowed(r.Context(), token, write)
 		if err == nil && !ok {
 			reply(w, http.StatusUnauthorized, fault("Authorization Error"))
+			done(http.StatusUnauthorized)
 			return
 		}
 		var status int
@@ -97,6 +108,7 @@ func (a *api) serve(write bool, h func(*http.Request) (int, any, error)) http.Ha
 			status, body = http.StatusInternalServerError, fault("Internal Error")
 		}
 		reply(w, status, body)
+		done(status)
 	}
 }
 

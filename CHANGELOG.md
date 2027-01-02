@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-02
+
+### Added
+- The gateway has a Log page: sync runs, each activity read, API requests, sign-ins and errors, kept across restarts. `GATEWAY_LOG_LEVEL` sets how much.
+- The Overview shows what a running sync is doing.
+
+### Fixed
+- The gateway no longer hangs for good when Chrome fails to start: closing that browser never returned, so nothing else could use Strava until a restart.
+- Requests give up on a busy browser after ten minutes, and leave when their caller does, instead of queueing forever.
+
 ## [0.10.2] - 2026-12-29
 
 ### Fixed

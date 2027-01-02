@@ -39,6 +39,7 @@ Then open `http://127.0.0.1:8091`:
 | Activities | The synced activities, each with route and stream charts |
 | Strava | Sign-in browser, cookie import, session test |
 | Tokens | Create and revoke read or write tokens, see when each was used |
+| Log | What the gateway did and what failed, filtered by level, with a follow mode |
 | API | Endpoints, `curl` examples, differences from Strava |
 | Settings | Sync rate, map background, password |
 
@@ -84,6 +85,13 @@ the environment, so Glucava and the gateway can share one without a setup step.
 If Strava changes its edit page, `GATEWAY_STRAVA_SELECTOR_DESCRIPTION` and
 `GATEWAY_STRAVA_SELECTOR_SAVE` (JSON arrays of CSS selectors) are tried before
 the built-in ones. `GATEWAY_USER_AGENT` overrides the browser's user agent.
+
+## Logs
+
+Everything is logged to the container output and kept, up to 5000 lines, in the
+database, where the Log page shows it: sync runs, each activity read, API
+requests, sign-ins and errors. `GATEWAY_LOG_LEVEL=debug` adds a line per browser
+run. Tokens, passwords and cookies are never logged.
 
 ## Sync
 

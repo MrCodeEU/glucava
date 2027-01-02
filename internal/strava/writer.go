@@ -117,8 +117,59 @@ type Config struct {
 
 // Writer reads and writes Strava through a signed-in browser (chromedp).
 type Writer struct {
-	cfg Config
-	mu  sync.Mutex // one browser at a time: Strava sees a single session
+	cfg  Config
+	busy chan struct{} // holds one token while a browser runs: Strava sees a single session
+}
+
+// ErrBusy means the browser was in use for longer than a caller should wait.
+var ErrBusy = errors.New("strava: the browser has been busy for too long")
+
+const (
+	closeTimeout = 10 * time.Second // for Chrome to shut down
+	lockTimeout  = 10 * time.Minute // for the browser to become free
+	slowLock     = 30 * time.Second // worth a log line
+)
+
+// waitClosed asks Chrome to exit and gives up after closeTimeout: the caller
+// holds the browser lock, which nothing may keep forever.
+func waitClosed(ctx context.Context) {
+	done := make(chan struct{})
+	go func() {
+		_ = chromedp.Cancel(ctx)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(closeTimeout):
+		slog.Warn("the browser did not shut down in time; abandoning it", "after", closeTimeout)
+	}
+}
+
+// lock takes the browser, waiting at most limit. The returned func frees it.
+func (w *Writer) lock(ctx context.Context, limit time.Duration) (func(), error) {
+	free := func() { <-w.busy }
+	select {
+	case w.busy <- struct{}{}:
+		return free, nil
+	default:
+	}
+	start := time.Now()
+	slow := time.NewTimer(slowLock)
+	defer slow.Stop()
+	deadline := time.NewTimer(limit)
+	defer deadline.Stop()
+	for {
+		select {
+		case w.busy <- struct{}{}:
+			return free, nil
+		case <-slow.C:
+			slog.Warn("still waiting for the browser", "waited", time.Since(start).Round(time.Second))
+		case <-deadline.C:
+			return nil, ErrBusy
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // NewWriter returns a Writer with defaults applied.
@@ -157,7 +208,7 @@ func NewWriter(cfg Config) *Writer {
 	if cfg.UserAgent == "" {
 		cfg.UserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 	}
-	return &Writer{cfg: cfg}
+	return &Writer{cfg: cfg, busy: make(chan struct{}, 1)}
 }
 
 var idRe = regexp.MustCompile(`^\d+$`)
@@ -701,8 +752,11 @@ func (w *Writer) save(ctx context.Context, descSel, editURL string) error {
 
 // withBrowser starts Chrome, sets the stored cookies, and runs fn.
 func (w *Writer) withBrowser(ctx context.Context, fn func(context.Context) error) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	unlock, err := w.lock(ctx, lockTimeout)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	cookies, err := w.cfg.LoadCookies()
 	if err != nil {
@@ -724,12 +778,15 @@ func (w *Writer) withBrowser(ctx context.Context, fn func(context.Context) error
 func (w *Writer) withFreshBrowser(ctx context.Context, fn func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
 	defer cancel()
+	start := time.Now()
 	bctx, closeBrowser, err := w.launch(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer closeBrowser()
-	return fn(bctx)
+	err = fn(bctx)
+	slog.Debug("browser run", "took", time.Since(start).Round(time.Millisecond), "ok", err == nil)
+	return err
 }
 
 // launch starts Chrome with an empty profile in a private directory and
@@ -756,12 +813,17 @@ func (w *Writer) launch(ctx context.Context, extra []chromedp.ExecAllocatorOptio
 	}
 	opts = append(opts, extra...)
 	chromeOut := &limitedWriter{max: 4096}
-	opts = append(opts, chromedp.ModifyCmdFunc(func(c *exec.Cmd) { c.Stderr = chromeOut }))
+	opts = append(opts, chromedp.ModifyCmdFunc(func(c *exec.Cmd) { c.Stderr, c.WaitDelay = chromeOut, closeTimeout }))
 	allocCtx, cancelAlloc := chromedp.NewExecAllocator(ctx, opts...)
 	bctx, cancelBrowser := chromedp.NewContext(allocCtx, chromedp.WithErrorf(quietErrorf))
+	// Chrome may leave children holding its output open; do not wait on them.
 	closeBrowser := func() {
 		cancelBrowser()
-		_ = chromedp.Cancel(bctx) // waits for Chrome to exit before the profile is deleted
+		// Waits for Chrome to exit before the profile is deleted. Only for a
+		// browser that came up: otherwise chromedp.Cancel never returns.
+		if c := chromedp.FromContext(bctx); c != nil && c.Browser != nil {
+			waitClosed(bctx)
+		}
 		cancelAlloc()
 		removeDir(profile)
 	}

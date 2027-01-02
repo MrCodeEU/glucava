@@ -28,7 +28,8 @@ var compClasses = map[string]string{
 		"data-[variant=danger]:text-bad data-[variant=danger]:hover:bg-bad/10",
 	"badge": "inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface-2 px-2 py-0.5 text-xs font-semibold text-ink-2 " +
 		"data-[variant=ok]:border-ok/35 data-[variant=ok]:bg-ok/10 data-[variant=ok]:text-ok " +
-		"data-[variant=error]:border-bad/35 data-[variant=error]:bg-bad/10 data-[variant=error]:text-bad",
+		"data-[variant=error]:border-bad/35 data-[variant=error]:bg-bad/10 data-[variant=error]:text-bad " +
+		"data-[variant=warning]:border-warn/35 data-[variant=warning]:bg-warn/10 data-[variant=warning]:text-warn",
 	"notice": "mb-3 rounded-lg border border-l-4 border-line border-l-info bg-surface-2 px-3.5 py-2.5 text-sm " +
 		"data-[variant=error]:border-l-bad data-[variant=warning]:border-l-warn data-[variant=ok]:border-l-ok",
 }
@@ -131,7 +132,7 @@ func footer() g.Node {
 
 var navItems = []struct{ path, label string }{
 	{"/", "Overview"}, {"/activities", "Activities"}, {"/strava", "Strava"}, {"/tokens", "Tokens"},
-	{"/api", "API"}, {"/settings", "Settings"},
+	{"/log", "Log"}, {"/api", "API"}, {"/settings", "Settings"},
 }
 
 // page wraps body in the shell with navigation; active is the nav path.

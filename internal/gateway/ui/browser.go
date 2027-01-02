@@ -41,6 +41,7 @@ func (s *server) browserStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.remote = sess
+	slog.Info("sign-in browser opened", "closes_after", remoteTTL)
 	go func() {
 		<-sess.Done()
 		cookies, err := sess.Result()
