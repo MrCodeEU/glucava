@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.12.0-alpha.1] - 2027-01-02
+
+A pre-release to try the new design. Update Glucava and the gateway together. `latest` stays on 0.11.0.
+
 ### Changed
 - Both web pages have a new design, with their own typeface (Barlow, bundled) and colours, in light and dark.
 - Glucava opens on **Latest**: the workout just processed, drawn with the sky of its start hour, its elevation and your glucose on top, then the last workouts, the last seven days and what stands out. The activity list is at `/activities`.
