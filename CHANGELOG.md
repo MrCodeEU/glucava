@@ -4,6 +4,16 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+- Both web pages have a new design, with their own typeface (Barlow, bundled) and colours, in light and dark.
+- Glucava opens on **Latest**: the workout just processed, drawn with the sky of its start hour, its elevation and your glucose on top, then the last workouts, the last seven days and what stands out. The activity list is at `/activities`.
+- The navigation has four entries on phone and desktop: Latest, Activities, Glucose (the former Overview) and System. The gateway has Latest, Activities, Log and System.
+
+### Added
+- Every page shows the way your data takes (sensor, Glucava, gateway, Strava) and how each part is doing, by shape and word as well as colour. A gateway that does not answer is explained on the page.
+- The gateway's Latest page draws the newest activity and marks every activity as read, waiting or failed.
+- `GET /api/v3/status` on the gateway: how the last sync went.
+
 ## [0.11.0] - 2027-01-02
 
 ### Added

@@ -70,6 +70,7 @@ worse than not having the list.
 - **Only the gateway holds the Strava session.** Glucava must not get its own
   browser or cookies back. Gateway write endpoints need the write token and,
   for descriptions, the text the change was based on.
+- **`internal/look` is what both web pages share** (fonts, the landscape drawing, the status chain). It must not assume glucose.
 - **The gateway's web page (`internal/gateway/ui`) stands alone**: nothing in
   it may assume Glucava or glucose data. Every route except setup, login and
   static files goes through `signedIn`. Its CSS is Tailwind too: class strings

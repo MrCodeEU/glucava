@@ -118,6 +118,7 @@ The API answers 429 too when a request needs Strava at that moment.
 | `PUT /api/v3/activities/{id}` | Write token. JSON `description` and `expected_description`; answers 409 if the text changed |
 | `POST /api/v3/activities/{id}/photos` | Write token. PNG as the body. Not in Strava's API |
 | `GET /api/v3/activities/{id}/check` | Write token. Dry run on the edit page. Not in Strava's API |
+| `GET /api/v3/status` | Read token. How the last sync went: `ok`, `signin`, `limited` or `failed`. Asks nothing of Strava. Not in Strava's API |
 | `GET /api/v3/session` | Write token. 503 when the Strava session expired. Not in Strava's API |
 | `POST /api/v3/sync` | Write token. Look for new activities now. Not in Strava's API |
 | `POST /api/v3/activities/{id}/refresh` | Write token. Read the page and streams now if not done. Not in Strava's API |

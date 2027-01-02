@@ -310,6 +310,7 @@ var endpoints = []endpoint{
 	{"POST", "/api/v3/activities/{id}/refresh", "write", "Read page and streams now. Not in Strava's API."},
 	{"POST", "/api/v3/sync", "write", "Look for new activities now. Not in Strava's API."},
 	{"GET", "/api/v3/session", "write", "503 when the session expired. Not in Strava's API."},
+	{"GET", "/api/v3/status", "read", "How the last sync went: ok, signin, limited or failed. Not in Strava's API."},
 	{"GET", "/health", "none", "Liveness."},
 }
 

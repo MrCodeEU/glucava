@@ -686,6 +686,10 @@
   --line: #2f4a3e;
   --accent: #f1f6ee;
   --accent-ink: #14231d;
+  --info: #8fd0ff;
+  --bad: #ff8095;
+  --warn: #ffc145;
+  --ok: #8ee6a8;
   background: var(--night);
   color: var(--ink);
 }

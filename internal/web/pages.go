@@ -239,8 +239,10 @@ func tirBar(tr *i18n.Translator, s stats.Summary) g.Node {
 
 // DashboardPage is the home page.
 func DashboardPage(pd PageData, d DashData) g.Node {
+	tr := pd.translator()
 	return Page(pd,
-		Div(g.Attr("data-init", "@get('/stream/live')"), LiveDashT(pd.translator(), d)),
+		Div(Class("mb-3 flex justify-end"), IndicatorBtn("", tr.T("dash.check"), "/actions/poll", "polling")),
+		Div(g.Attr("data-init", "@get('/stream/live')"), LiveDashT(tr, d)),
 	)
 }
 

@@ -1094,5 +1094,24 @@
   "latest.insight.low_morning": "Your morning workouts often go low: {low} of the last {n}.",
   "latest.insight.low_afternoon": "Your afternoon workouts often go low: {low} of the last {n}.",
   "latest.insight.low_evening": "Your evening workouts often go low: {low} of the last {n}.",
-  "latest.insight.sport_ok": "{sport}: none of the last {n} went low."
+  "latest.insight.sport_ok": "{sport}: none of the last {n} went low.",
+
+  "chain.label": "Connections",
+  "chain.sensor": "Sensor",
+  "chain.gateway": "Gateway",
+  "chain.sensor.ok": "reading",
+  "chain.sensor.old": "last reading {ago}",
+  "chain.sensor.none": "no readings",
+  "chain.working": "working",
+  "chain.errors": "had errors",
+  "chain.gateway.down": "not answering",
+  "chain.gateway.token": "rejects the token",
+  "chain.strava.ok": "signed in",
+  "chain.strava.signin": "sign in again",
+  "chain.strava.limited": "limiting requests",
+  "chain.strava.failed": "last sync failed",
+  "chain.unknown": "unknown",
+  "chain.broken.title": "The gateway is not answering",
+  "chain.broken.body": "Glucose is still being recorded. New workouts are written to Strava once the gateway is back. Check that its container is running and that GLUCAVA_GATEWAY_URL and GLUCAVA_GATEWAY_TOKEN are right.",
+  "chain.broken.retry": "Try again now"
 }

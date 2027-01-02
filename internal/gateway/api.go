@@ -58,6 +58,7 @@ func Handler(store *Store, o Options) http.Handler {
 		mux.HandleFunc("GET /api/v3/session", a.serve(true, a.session))
 	}
 	if a.Syncer != nil {
+		mux.HandleFunc("GET /api/v3/status", a.serve(false, a.status))
 		mux.HandleFunc("POST /api/v3/sync", a.serve(true, a.sync))
 		mux.HandleFunc("POST /api/v3/activities/{id}/refresh", a.serve(true, a.refresh))
 	}

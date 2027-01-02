@@ -62,6 +62,7 @@ type Server struct {
 	Proxies *clientip.Resolver
 
 	Session       SessionChecker                                                     // optional
+	GatewayStatus func(ctx context.Context) (string, error)                          // how the gateway's last sync went; optional, draws the chain
 	SignInURL     string                                                             // optional; the gateway's sign-in page, as the browser reaches it
 	GlucoseTest   func(ctx context.Context) error                                    // optional
 	Resync        func(ctx context.Context) (int, error)                             // widens the ingest window to catch up on a gap; optional
@@ -83,6 +84,11 @@ type Server struct {
 		err string
 	}
 	failures map[string]*loginBucket
+	gw       struct {
+		at    time.Time
+		state string
+		err   error
+	}
 
 	langc         langCache     // stored language setting, see i18n.go
 	overviewCache overviewCache // computed Overview models, see overviewmodel.go
@@ -110,7 +116,7 @@ func (s *Server) page(r *http.Request, title, active string) PageData {
 		slog.Error("count recent errors", "err", err)
 	}
 	tr := s.tr(r)
-	return PageData{Title: title, Active: active, User: email, Build: s.Build, Demo: s.Demo, Alerts: n, T: tr, Lang: tr.Lang()}
+	return PageData{Title: title, Active: active, User: email, Build: s.Build, Demo: s.Demo, Alerts: n, T: tr, Lang: tr.Lang(), Chain: s.chain(r.Context(), tr, n)}
 }
 
 // Handler returns the UI routes. Mount it on the paths in Paths.

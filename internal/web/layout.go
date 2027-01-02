@@ -8,6 +8,7 @@ import (
 	. "maragu.dev/gomponents/html"
 
 	"github.com/MrCodeEU/glucava/internal/i18n"
+	"github.com/MrCodeEU/glucava/internal/look"
 )
 
 // PageData is what the layout needs for every page.
@@ -18,6 +19,8 @@ type PageData struct {
 	Build  string
 	Demo   bool
 	Alerts int // recent error events, shown as a badge on Notifications
+	// Chain is how each part the data passes through is doing; empty hides it.
+	Chain []look.Part
 
 	// T translates for this request; Lang is its locale tag, used for
 	// <html lang>. Both are filled by Server.page. A zero PageData renders
@@ -184,7 +187,7 @@ func Page(pd PageData, body ...g.Node) g.Node {
 						Span(Class("flex-1")),
 						userMenu(tr, pd.User),
 					))...),
-				Main(Class("mx-auto w-full max-w-6xl flex-1 px-4 pb-6 pt-6 max-md:pt-4"), g.Group(body)),
+				Main(Class("mx-auto w-full max-w-6xl flex-1 px-4 pb-6 pt-6 max-md:pt-4"), chainHead(tr, pd.Chain), g.Group(body)),
 				sourceFooter(tr, pd.Build),
 				Div(ID("toast"), g.Attr("aria-live", "polite"),
 					Class("pointer-events-none fixed bottom-4 right-4 z-50 flex max-w-[min(26rem,calc(100vw-2rem))] flex-col gap-2 max-md:bottom-20")),
@@ -229,4 +232,19 @@ func sourceFooter(tr *i18n.Translator, build string) g.Node {
 		g.Text(tr.T("footer.text", "build", build)+" · "),
 		A(Href(SourceURL), Rel("noopener"), g.Text(tr.T("footer.source"))),
 	)...)
+}
+
+// chainHead shows the chain above every page, and says plainly when the
+// gateway does not answer.
+func chainHead(tr *i18n.Translator, parts []look.Part) g.Node {
+	if len(parts) == 0 {
+		return nil
+	}
+	return g.Group([]g.Node{
+		look.Chain(tr.T("chain.label"), parts...),
+		g.If(gatewayDown(parts), Div(append(comp("notice", g.Attr("data-variant", "error")), g.Attr("role", "alert"),
+			H2(g.Text(tr.T("chain.broken.title"))),
+			P(g.Text(tr.T("chain.broken.body"))),
+			A(append(comp("button"), Href(""), g.Text(tr.T("chain.broken.retry")))...))...)),
+	})
 }
