@@ -127,7 +127,7 @@ func nowCard(d DashData) g.Node {
 	}
 
 	return Card(ID("now"),
-		Div(Class("grid items-center gap-6 md:grid-cols-[minmax(11rem,14rem)_1fr_minmax(9rem,12rem)]"), left, mid, right))
+		Div(Class("flex flex-col gap-4"), left, mid, right))
 }
 
 // sportIcon picks an icon for an activity's sport.

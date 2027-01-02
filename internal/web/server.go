@@ -18,6 +18,7 @@ import (
 	"github.com/MrCodeEU/glucava/internal/clientip"
 	"github.com/MrCodeEU/glucava/internal/jobs"
 	"github.com/MrCodeEU/glucava/internal/logging"
+	"github.com/MrCodeEU/glucava/internal/look"
 	"github.com/MrCodeEU/glucava/internal/secrets"
 	"github.com/MrCodeEU/glucava/internal/stats"
 	"github.com/MrCodeEU/glucava/internal/store"
@@ -61,6 +62,7 @@ type Server struct {
 	Proxies *clientip.Resolver
 
 	Session       SessionChecker                                                     // optional
+	GatewayStatus func(ctx context.Context) (string, error)                          // how the gateway's last sync went; optional, draws the chain
 	SignInURL     string                                                             // optional; the gateway's sign-in page, as the browser reaches it
 	GlucoseTest   func(ctx context.Context) error                                    // optional
 	Resync        func(ctx context.Context) (int, error)                             // widens the ingest window to catch up on a gap; optional
@@ -82,6 +84,11 @@ type Server struct {
 		err string
 	}
 	failures map[string]*loginBucket
+	gw       struct {
+		at    time.Time
+		state string
+		err   error
+	}
 
 	langc         langCache     // stored language setting, see i18n.go
 	overviewCache overviewCache // computed Overview models, see overviewmodel.go
@@ -109,7 +116,7 @@ func (s *Server) page(r *http.Request, title, active string) PageData {
 		slog.Error("count recent errors", "err", err)
 	}
 	tr := s.tr(r)
-	return PageData{Title: title, Active: active, User: email, Build: s.Build, Demo: s.Demo, Alerts: n, T: tr, Lang: tr.Lang()}
+	return PageData{Title: title, Active: active, User: email, Build: s.Build, Demo: s.Demo, Alerts: n, T: tr, Lang: tr.Lang(), Chain: s.chain(r.Context(), tr, n)}
 }
 
 // Handler returns the UI routes. Mount it on the paths in Paths.
@@ -119,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	sub, _ := fs.Sub(staticFS, "static")
 	files := http.FileServerFS(sub)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", s.cache(files)))
+	mux.Handle("GET /static/fonts/", look.Fonts())
 
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.login)
@@ -127,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 
 	page := func(pattern string, h http.HandlerFunc) { mux.Handle(pattern, s.auth(h)) }
 	page("GET /{$}", s.dashboard)
+	page("GET /activities", s.activities)
 	page("GET /activity/{id}", s.activity)
 	page("GET /chart/{name}", s.chartImage)
 	page("GET /preview/description.txt", s.descriptionPreview)
@@ -138,6 +147,7 @@ func (s *Server) Handler() http.Handler {
 	page("GET /logs", s.logsPage)
 	page("GET /stream/logs", s.streamLogs)
 	page("GET /stream/live", s.streamLive)
+	page("GET /stream/activities", s.streamActivities)
 	page("GET /stream/activity/{id}", s.streamActivity)
 
 	if s.chartsDemoEnabled() {
@@ -174,7 +184,7 @@ func (s *Server) Handler() http.Handler {
 // Routes lists the PocketBase route patterns that forward to Handler. PocketBase
 // keeps /api, /_ and /health for itself, so the UI claims only its own paths.
 var Routes = []string{
-	"/{$}", "/login", "/logout", "/activity/{id}", "/strava", "/stats", "/settings", "/tokens", "/events", "/logs",
+	"/{$}", "/activities", "/login", "/logout", "/activity/{id}", "/strava", "/stats", "/settings", "/tokens", "/events", "/logs",
 	"/ui/charts", "/ui/charts/refresh", "/chart/{path...}", "/preview/description.txt", "/stream/{path...}", "/actions/{path...}", "/export/{path...}", "/static/{path...}",
 	"/manifest.webmanifest", "/sw.js",
 }

@@ -16,6 +16,8 @@ import (
 // same change that converts it.
 var convertedFiles = map[string][]string{
 	"layout.go":            nil,
+	"latest.go":            nil,
+	"chain.go":             nil,
 	"events_i18n.go":       nil,
 	"i18n.go":              nil,
 	"auth.go":              nil,

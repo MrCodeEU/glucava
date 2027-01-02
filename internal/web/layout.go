@@ -8,6 +8,7 @@ import (
 	. "maragu.dev/gomponents/html"
 
 	"github.com/MrCodeEU/glucava/internal/i18n"
+	"github.com/MrCodeEU/glucava/internal/look"
 )
 
 // PageData is what the layout needs for every page.
@@ -18,6 +19,8 @@ type PageData struct {
 	Build  string
 	Demo   bool
 	Alerts int // recent error events, shown as a badge on Notifications
+	// Chain is how each part the data passes through is doing; empty hides it.
+	Chain []look.Part
 
 	// T translates for this request; Lang is its locale tag, used for
 	// <html lang>. Both are filled by Server.page. A zero PageData renders
@@ -33,12 +36,13 @@ type navItem struct{ key, href, label, icon string }
 
 var (
 	navPrimary = []navItem{
-		{"dashboard", "/", i18n.Key("nav.activities"), "activity"},
-		{"stats", "/stats", i18n.Key("nav.overview"), "chart"},
-		{"events", "/events", i18n.Key("nav.notifications"), "bell"},
-		{"settings", "/settings", i18n.Key("nav.settings"), "sliders"},
+		{"dashboard", "/", i18n.Key("nav.latest"), "activity"},
+		{"activities", "/activities", i18n.Key("nav.activities"), "footprints"},
+		{"stats", "/stats", i18n.Key("nav.glucose"), "chart"},
 	}
 	navSystem = []navItem{
+		{"events", "/events", i18n.Key("nav.notifications"), "bell"},
+		{"settings", "/settings", i18n.Key("nav.settings"), "sliders"},
 		{"strava", "/strava", i18n.Key("nav.strava"), "link"},
 		{"tokens", "/tokens", i18n.Key("nav.triggers"), "zap"},
 		{"logs", "/logs", i18n.Key("nav.logs"), "scroll"},
@@ -50,9 +54,7 @@ const (
 	navLinkClass = "relative flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-ink-2 no-underline hover:bg-surface-2 hover:text-ink hover:no-underline " +
 		"aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink " +
 		"max-md:flex-col max-md:justify-center max-md:gap-0.5 max-md:rounded-none max-md:px-1 max-md:py-2 max-md:text-[0.6875rem] " +
-		"max-md:aria-[current=page]:bg-transparent max-md:aria-[current=page]:text-accent max-md:min-w-0"
-	// navInlineClass hides a System link until the bar is wide enough for it.
-	navInlineClass = "max-[1180px]:hidden"
+		"max-md:min-w-0"
 	menuPanelClass = "absolute right-0 top-full z-40 mt-2 w-60 rounded-xl border border-line bg-surface p-1.5 text-left shadow-xl " +
 		"max-md:bottom-full max-md:top-auto max-md:mb-2"
 	userPanelClass = "absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-line bg-surface p-1.5 shadow-xl"
@@ -113,7 +115,7 @@ func navLinkWith(tr *i18n.Translator, it navItem, active, class string, extra ..
 
 // systemMenu is the "More" entry: a <details> dropdown with the less-used
 // destinations. On phones it opens upward from the bottom bar.
-func systemMenu(tr *i18n.Translator, active string) g.Node {
+func systemMenu(tr *i18n.Translator, active string, alerts int) g.Node {
 	items := make([]g.Node, 0, len(navSystem))
 	inSystem := false
 	for _, it := range navSystem {
@@ -122,11 +124,13 @@ func systemMenu(tr *i18n.Translator, active string) g.Node {
 		}
 		items = append(items, A(append(comp("menuitem"), Href(it.href),
 			icon(it.icon, "size-4 text-ink-2"), g.Text(tr.T(it.label)), // i18n:dynamic (nav tables use i18n.Key)
+			g.If(it.key == "events" && alerts > 0, Badge("error", fmt.Sprint(alerts))),
 			g.If(it.key == active, g.Attr("aria-current", "page")))...))
 	}
-	return g.El("details", append(comp("menu"), Class("relative max-md:contents min-[1180px]:hidden"),
+	return g.El("details", append(comp("menu"), Class("relative max-md:contents"),
 		g.Attr("data-on:click__outside", closeOutside),
 		g.El("summary", Class(navLinkClass), icon("more", "size-4 max-md:size-5"), Span(g.Text(tr.T("nav.system"))),
+			navAlertsBadge(alerts),
 			g.If(inSystem, g.Attr("aria-current", "page"))),
 		Div(Class(menuPanelClass), g.Attr("role", "menu"), g.Group(items)),
 	)...)
@@ -164,18 +168,9 @@ func Page(pd PageData, body ...g.Node) g.Node {
 	tr := pd.translator()
 	links := make([]g.Node, 0, len(navPrimary)+1)
 	for _, it := range navPrimary {
-		var extra []g.Node
-		if it.key == "events" {
-			extra = append(extra, navAlertsBadge(pd.Alerts))
-		}
-		links = append(links, navLink(tr, it, pd.Active, extra...))
+		links = append(links, navLink(tr, it, pd.Active))
 	}
-	// Wide screens show the system pages inline; the dropdown only exists
-	// where the bar has no room for them (tablet width and the phone tab bar).
-	for _, it := range navSystem {
-		links = append(links, navLinkWith(tr, it, pd.Active, navLinkClass+" "+navInlineClass))
-	}
-	links = append(links, systemMenu(tr, pd.Active))
+	links = append(links, systemMenu(tr, pd.Active, pd.Alerts))
 
 	return g.Group([]g.Node{
 		g.Raw("<!doctype html>"),
@@ -187,12 +182,12 @@ func Page(pd PageData, body ...g.Node) g.Node {
 					Div(Class("mx-auto flex h-14 max-w-6xl items-center gap-2 px-4"),
 						A(Href("/"), Class("mr-2 flex items-center gap-2 text-base font-bold tracking-tight text-ink no-underline hover:no-underline"),
 							Img(Src("/static/favicon.svg"), Alt(""), Class("size-6")), g.Text("glucava")),
-						Div(Class("flex items-center gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:grid max-md:grid-cols-5 max-md:gap-0 max-md:border-t max-md:border-line max-md:bg-surface max-md:pb-[env(safe-area-inset-bottom)]"),
+						Div(Class("flex items-center gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:grid max-md:grid-cols-4 max-md:gap-0 max-md:border-t max-md:border-line max-md:bg-surface max-md:pb-[env(safe-area-inset-bottom)]"),
 							g.Attr("aria-label", tr.T("nav.main")), g.Group(links)),
 						Span(Class("flex-1")),
 						userMenu(tr, pd.User),
 					))...),
-				Main(Class("mx-auto w-full max-w-6xl flex-1 px-4 pb-6 pt-6 max-md:pt-4"), g.Group(body)),
+				Main(Class("mx-auto w-full max-w-6xl flex-1 px-4 pb-6 pt-6 max-md:pt-4"), chainHead(tr, pd.Chain), g.Group(body)),
 				sourceFooter(tr, pd.Build),
 				Div(ID("toast"), g.Attr("aria-live", "polite"),
 					Class("pointer-events-none fixed bottom-4 right-4 z-50 flex max-w-[min(26rem,calc(100vw-2rem))] flex-col gap-2 max-md:bottom-20")),
@@ -237,4 +232,19 @@ func sourceFooter(tr *i18n.Translator, build string) g.Node {
 		g.Text(tr.T("footer.text", "build", build)+" · "),
 		A(Href(SourceURL), Rel("noopener"), g.Text(tr.T("footer.source"))),
 	)...)
+}
+
+// chainHead shows the chain above every page, and says plainly when the
+// gateway does not answer.
+func chainHead(tr *i18n.Translator, parts []look.Part) g.Node {
+	if len(parts) == 0 {
+		return nil
+	}
+	return g.Group([]g.Node{
+		look.Chain(tr.T("chain.label"), parts...),
+		g.If(gatewayDown(parts), Div(append(comp("notice", g.Attr("data-variant", "error")), g.Attr("role", "alert"),
+			H2(g.Text(tr.T("chain.broken.title"))),
+			P(g.Text(tr.T("chain.broken.body"))),
+			A(append(comp("button"), Href(""), g.Text(tr.T("chain.broken.retry")))...))...)),
+	})
 }

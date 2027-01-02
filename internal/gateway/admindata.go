@@ -264,3 +264,31 @@ func (s *Store) Sports(ctx context.Context) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// Mark is how far one activity has been read.
+type Mark int
+
+const (
+	MarkWaiting Mark = iota
+	MarkRead
+	MarkFailed
+)
+
+// Marks returns the state of every activity, newest first.
+func (s *Store) Marks(ctx context.Context) ([]Mark, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT CASE WHEN detail IS NOT NULL THEN ? WHEN failures >= ? THEN ? ELSE ? END
+		FROM activities ORDER BY start DESC`, MarkRead, maxFailures, MarkFailed, MarkWaiting)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Mark
+	for rows.Next() {
+		var m Mark
+		if err := rows.Scan(&m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}

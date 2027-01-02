@@ -25,6 +25,7 @@ import (
 	"github.com/MrCodeEU/glucava/internal/demo"
 	"github.com/MrCodeEU/glucava/internal/digest"
 	"github.com/MrCodeEU/glucava/internal/gap"
+	"github.com/MrCodeEU/glucava/internal/gateway"
 	"github.com/MrCodeEU/glucava/internal/glucose"
 	"github.com/MrCodeEU/glucava/internal/i18n"
 	"github.com/MrCodeEU/glucava/internal/ingest"
@@ -132,6 +133,7 @@ func main() {
 			lister       poll.Lister
 			session      web.SessionChecker
 			sourceName   string
+			gwStatus     func(context.Context) (string, error)
 			findActivity func(ctx context.Context, stravaID string) (*jobs.Activity, error)
 			inspector    canary.Inspector
 		)
@@ -141,6 +143,7 @@ func main() {
 			}
 			writer, source, lister, session = &demo.Writer{Delay: 1500 * time.Millisecond}, demo.Source{}, &demo.Lister{Store: st}, demo.Session{}
 			sourceName = demo.SourceName
+			gwStatus = func(context.Context) (string, error) { return gateway.StateOK, nil }
 		} else {
 			gw, err := gatewayFromEnv()
 			if err != nil {
@@ -154,6 +157,7 @@ func main() {
 			writer, source, lister, session = gw, src.source, gw, gw
 			findActivity = gw.FindActivity
 			inspector = gw
+			gwStatus = gw.Status
 		}
 
 		progress := jobs.NewProgress()
@@ -317,6 +321,7 @@ func main() {
 			App: app, Store: st, Vault: vault, Tokens: toks, Jobs: queue, Signal: signal, Bus: changes, Progress: progress,
 			Logs:    logHandler,
 			Proxies: proxies, Session: session, SourceName: sourceName, Build: buildID, Demo: demoMode,
+			GatewayStatus: gwStatus,
 			SendTest: func(ctx context.Context) error {
 				return sendTest(ctx, channels(st, vault, demoMode), installTr(st).Get())
 			},

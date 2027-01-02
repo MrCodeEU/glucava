@@ -35,7 +35,7 @@ var compClasses = map[string]string{
 }
 
 const navClass = "whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium text-ink-2 no-underline hover:bg-surface-2 hover:text-ink hover:no-underline " +
-	"aria-[current=page]:bg-surface-2 aria-[current=page]:text-ink"
+	"aria-[current]:bg-surface-2 aria-[current]:text-ink"
 
 func comp(name string, extra ...g.Node) []g.Node {
 	n := []g.Node{g.Attr("data-component", name)}
@@ -125,32 +125,54 @@ func (s *server) document(title string, body ...g.Node) g.Node {
 
 // The AGPL requires offering the source to everyone who uses this over a network.
 func footer() g.Node {
-	return Div(Class("px-4 pb-6 pt-6 text-center text-xs text-ink-2"),
+	return Div(Class("px-4 pb-24 pt-6 text-center text-xs text-ink-2"),
 		g.Text("strava-gateway is an independent project, not affiliated with Strava. "),
 		A(Href(sourceURL), Rel("noopener"), g.Text("Source (AGPL-3.0)")))
 }
 
-var navItems = []struct{ path, label string }{
-	{"/", "Overview"}, {"/activities", "Activities"}, {"/strava", "Strava"}, {"/tokens", "Tokens"},
-	{"/log", "Log"}, {"/api", "API"}, {"/settings", "Settings"},
-}
+type navItem struct{ path, label string }
+
+var (
+	// Four entries, a bottom bar on phones. System leads to the pages below it.
+	navItems    = []navItem{{"/", "Latest"}, {"/activities", "Activities"}, {"/log", "Log"}, {systemPath, "System"}}
+	systemItems = []navItem{{systemPath, "Strava"}, {"/tokens", "Tokens"}, {"/api", "API"}, {"/settings", "Settings"}}
+)
+
+const systemPath = "/strava"
 
 // page wraps body in the shell with navigation; active is the nav path.
 func (s *server) page(title, active, noticeCode string, body ...g.Node) g.Node {
+	inSystem := false
+	var sub []g.Node
+	for _, it := range systemItems {
+		inSystem = inSystem || it.path == active
+		sub = append(sub, A(Href(it.path), Class(navClass), g.Text(it.label), g.If(it.path == active, g.Attr("aria-current", "page"))))
+	}
 	links := make([]g.Node, len(navItems))
 	for i, it := range navItems {
-		links[i] = A(Href(it.path), Class(navClass), g.Text(it.label), g.If(it.path == active, g.Attr("aria-current", "page")))
+		current := ""
+		switch {
+		case it.path == systemPath && inSystem:
+			current = "true"
+		case it.path == active:
+			current = "page"
+		}
+		links[i] = A(Href(it.path), Class(navClass+" text-center font-display text-base"), g.Text(it.label),
+			g.If(current != "", g.Attr("aria-current", current)))
 	}
 	return s.document(title,
-		Nav(Class("sticky top-0 z-30 border-b border-line bg-surface"),
-			Div(Class("mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 px-4 py-2"),
-				A(Href("/"), Class("text-base font-bold tracking-tight text-ink no-underline hover:no-underline"), g.Text("strava-gateway")),
+		Nav(g.Attr("data-component", "nav"), Class("sticky top-0 z-30 border-b border-line"),
+			Div(Class("mx-auto flex h-14 max-w-5xl items-center gap-3 px-4"),
+				A(Href("/"), Class("font-display text-xl font-extrabold text-ink no-underline hover:no-underline"), g.Text("strava-gateway")),
+				Div(Class("flex gap-1 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:grid max-md:grid-cols-4 max-md:border-t max-md:border-line max-md:bg-night max-md:p-1 max-md:pb-[env(safe-area-inset-bottom)]"),
+					g.Attr("aria-label", "Main"), g.Group(links)),
 				Span(Class("flex-1")),
 				button("", "Theme", Type("button"), g.Attr("data-theme-toggle", "")),
 				post("/logout", "", "Sign out"),
-				Div(Class("order-last flex w-full flex-wrap gap-1 pt-1"), g.Attr("aria-label", "Main"), g.Group(links)),
 			)),
-		Main(Class("mx-auto w-full max-w-5xl px-4 pt-6"), noticeFor(noticeCode), g.Group(body)),
+		Main(Class("mx-auto w-full max-w-5xl px-4 pt-6"),
+			g.If(inSystem, Div(Class("mb-4 flex flex-wrap gap-1"), g.Attr("aria-label", "System"), g.Group(sub))),
+			noticeFor(noticeCode), g.Group(body)),
 		footer(),
 	)
 }

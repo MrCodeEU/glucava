@@ -103,13 +103,25 @@ type DashData struct {
 	Day    []stats.Sample
 	DayTIR analytics.TIR5
 	Thr    analytics.Thresholds
+
+	// What the home page draws: the workout just processed, the ones before
+	// it and the last days.
+	Hero   *Workout
+	Recent []Workout
+	Days   []Day
 }
 
 // LiveDash is LiveDashT in English, for callers without a request.
 func LiveDash(d DashData) g.Node { return LiveDashT(i18n.English(), d) }
 
-// LiveDashT is the part of the dashboard that updates without a reload.
+// LiveDashT is the home page's live part.
 func LiveDashT(tr *i18n.Translator, d DashData) g.Node {
+	d.T = tr
+	return latestView(tr, d)
+}
+
+// ActivityListT is the activity list's live part.
+func ActivityListT(tr *i18n.Translator, d DashData) g.Node {
 	var done, failed, tirN int
 	var tirSum float64
 	cutoff := d.Now.Add(-14 * 24 * time.Hour)
@@ -136,7 +148,6 @@ func LiveDashT(tr *i18n.Translator, d DashData) g.Node {
 	}
 
 	return Div(ID("live"),
-		nowCard(d),
 		Grid("",
 			Tile(tr.T("dash.tile.annotated.label"), fmt.Sprint(done), tr.T("dash.tile.annotated.sub")),
 			Tile(tr.T("dash.tile.tir.label"), tir, tr.T("dash.tile.tir.sub")),
@@ -230,9 +241,18 @@ func tirBar(tr *i18n.Translator, s stats.Summary) g.Node {
 func DashboardPage(pd PageData, d DashData) g.Node {
 	tr := pd.translator()
 	return Page(pd,
+		Div(Class("mb-3 flex justify-end"), IndicatorBtn("", tr.T("dash.check"), "/actions/poll", "polling")),
+		Div(g.Attr("data-init", "@get('/stream/live')"), LiveDashT(tr, d)),
+	)
+}
+
+// ActivitiesPage lists every activity with its numbers and status.
+func ActivitiesPage(pd PageData, d DashData) g.Node {
+	tr := pd.translator()
+	return Page(pd,
 		PageHead(tr.T("dash.title"), tr.T("dash.sub"),
 			IndicatorBtn("primary", tr.T("dash.check"), "/actions/poll", "polling")),
-		Div(g.Attr("data-init", "@get('/stream/live')"), LiveDashT(tr, d)),
+		Div(g.Attr("data-init", "@get('/stream/activities')"), ActivityListT(tr, d)),
 	)
 }
 
@@ -274,7 +294,7 @@ func ActivityPage(pd PageData, d ActivityData) g.Node {
 	return Page(pd,
 		PageHead(title, fmt.Sprintf("%s · %s · %s", fmtWhenT(tr, a.Start, d.Loc, d.Now), fmtDurationT(tr, a.Duration), orDash(a.Sport)),
 			g.Group(activityNav(d)),
-			A(append(comp("button"), Href("/"), g.Text(tr.T("activity.head.back")))...),
+			A(append(comp("button"), Href("/activities"), g.Text(tr.T("activity.head.back")))...),
 			A(append(comp("button"), Href("https://www.strava.com/activities/"+a.StravaID),
 				Target("_blank"), Rel("noopener noreferrer"), g.Text(tr.T("activity.head.strava")))...),
 			g.If(a.Original != nil, Btn("", tr.T("activity.head.restore"), post("/actions/restore/"+a.StravaID))),

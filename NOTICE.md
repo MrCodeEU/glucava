@@ -7,6 +7,7 @@ Glucava is licensed under the AGPL-3.0 (see [LICENSE](LICENSE)). It includes or 
 | File | Project | License |
 |---|---|---|
 | `datastar.js` | [Datastar](https://data-star.dev) | MIT |
+| `../look/fonts/*.woff2` | [Barlow](https://github.com/jpt/barlow) | SIL OFL 1.1 (`../look/fonts/OFL.txt`) |
 
 The other files in that directory (`app.css`, `theme.js`, `glucose-import.js`, `favicon.svg`) are part of Glucava itself.
 
